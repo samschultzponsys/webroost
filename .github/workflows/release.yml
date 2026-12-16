@@ -227,9 +227,23 @@ jobs:
       - name: Build Windows installer
         id: win
         shell: bash
+        env:
+          # Optional code signing (removes the SmartScreen "unknown publisher"
+          # warning): a .pfx certificate as base64 in the WIN_CSC_LINK secret and
+          # its password in WIN_CSC_KEY_PASSWORD. Without them the installer is
+          # built unsigned, as before.
+          SIGN_LINK: ${{ secrets.WIN_CSC_LINK }}
+          SIGN_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: |
           V=$(node scripts/version.js)
           echo "version=$V" >> "$GITHUB_OUTPUT"
+          if [ -n "$SIGN_LINK" ]; then
+            export WIN_CSC_LINK="$SIGN_LINK" WIN_CSC_KEY_PASSWORD="$SIGN_PASSWORD"
+            echo "Signing the Windows installer."
+          else
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            echo "::notice::No WIN_CSC_LINK secret: the Windows installer is unsigned (SmartScreen will warn)."
+          fi
           RELEASE_VERSION="$V" npx electron-builder --win nsis --x64 --publish never
           ls -la release
 

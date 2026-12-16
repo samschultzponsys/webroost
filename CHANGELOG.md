@@ -9,6 +9,37 @@ is in every file name (e.g. `pwa-pop-1.0-x86_64.rpm`).
 
 ## [Unreleased]
 
+## [5.3] - 2026-12-16
+
+### Added
+- **Signed-out alerts.** When an app's sign-in expires (common with single
+  sign-on) and it sits on a sign-in page while you aren't looking, a
+  notification says "ConnectWise needs you to sign in again". The tray tooltip
+  and menu show *Signed out* until you sign in. On by default; untick *Tell me
+  when I've been signed out* to turn it off for an app.
+- **New-mail popups open the email.** Clicking a popup now opens that message
+  in Outlook instead of just the inbox.
+- **Incoming-call popup** for softphones such as Linkus: an always-on-top
+  popup with the caller and Answer / Decline, and the window comes up. It
+  closes when the call is answered (also on the headset) or stops ringing.
+  Teach it the buttons with the right-click menu (*Incoming calls*) if they
+  aren't found by their labels.
+- **Global shortcuts** to show or hide an app from anywhere, e.g. Ctrl+Alt+O.
+  On KDE Plasma (Wayland) they go through the desktop's shortcuts portal.
+- **Quiet hours** per app: no popups between two times and/or all weekend; the
+  tray badge keeps counting.
+- **Automatic backups**: a daily export of all apps to a folder you choose
+  (*Backups…* in the manager), keeping the last 14.
+- **Custom look** per app: force light or dark pages, and your own CSS.
+- **Find in page** with Ctrl+F.
+- Discover shows screenshots of WebRoost.
+- The Windows installer is signed when a code-signing certificate is added to
+  the repository's secrets.
+
+### Fixed
+- The README's "Current version" line is updated by `npm run version:bump`
+  (it still said 5.1), and a test keeps it in sync.
+
 ## [5.2] - 2026-11-20
 
 ### Fixed

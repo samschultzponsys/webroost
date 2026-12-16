@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+  <title>Incoming call</title>
+  <link rel="stylesheet" href="call.css">
+</head>
+<body>
+  <div class="card">
+    <button id="open" class="who" title="Show the app">
+      <img id="icon" alt="">
+      <span class="text">
+        <span id="app" class="app"></span>
+        <span id="title" class="title"></span>
+        <span id="body" class="body"></span>
+      </span>
+    </button>
+    <div class="actions">
+      <button id="decline" class="decline">Decline</button>
+      <button id="answer" class="answer">Answer</button>
+    </div>
+  </div>
+  <script src="call.js"></script>
+</body>
+</html>

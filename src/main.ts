@@ -42,7 +42,9 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
-app.commandLine.appendSwitch('enable-features', 'WaylandWindowDecorations,WebRTCPipeWireCapturer');
+// GlobalShortcutsPortal: app hotkeys work on Wayland through the desktop's
+// global shortcuts portal (KDE Plasma, GNOME 48+).
+app.commandLine.appendSwitch('enable-features', 'WaylandWindowDecorations,WebRTCPipeWireCapturer,GlobalShortcutsPortal');
 
 // A tray app must not die (or show a crash dialog) because of one stray error.
 process.on('uncaughtException', (e) => { console.error('[webroost] uncaught exception:', e); });

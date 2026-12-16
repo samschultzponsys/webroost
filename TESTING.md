@@ -86,3 +86,14 @@ see show/hide events, denied permissions and redirects that leave
 - [ ] `sudo dnf remove webroost` removes `/usr/bin/webroost` and the udev rule. `~/.config/webroost` is untouched.
 - [ ] The AppImage runs (`chmod +x` it, then `./webroost-<ver>-x86_64.AppImage`) and `--install` writes `Exec=` pointing at the AppImage.
 - [ ] Flatpak: `flatpak install --user ./webroost-<ver>-x86_64.flatpak`, then repeat sections 1, 2 and 4.
+
+## 11. Since 5.3
+- [ ] **Signed out:** in Outlook (hidden in the tray), sign out from another browser or clear the app's cookies, then wait a minute: "Outlook needs you to sign in again" pops up; the tray tooltip says *signed out* and the tray menu starts with *Signed out: sign in to Outlook…*. Sign in: both go away.
+- [ ] **New-mail click-through:** send yourself an email while Outlook is in the tray; click the popup: Outlook opens **on that email**, not just the inbox.
+- [ ] **Incoming call:** Linkus *Edit* → tick *Incoming calls…*. Call the extension: Linkus comes up and the popup appears bottom-right, above other windows, with the caller. *Answer* answers (audio both ways); on the next call *Decline* rejects it. Answering on the headset closes the popup. A call nobody answers: the popup goes when it stops ringing.
+- [ ] If *Answer* says the button wasn't found: right-click Linkus's answer button during a call → *Incoming calls → Answer button*, then try again.
+- [ ] **Global shortcut:** set Ctrl+Alt+O for Outlook. KDE asks once to allow it. From another app, Ctrl+Alt+O shows Outlook; again hides it. It's listed in *System Settings → Shortcuts*.
+- [ ] **Quiet hours:** set Outlook's quiet hours to cover the current time: new mail gives no popup but the badge counts up. Remove them: popups return.
+- [ ] **Backups:** *Backups…* → *Choose…* a folder: a `webroost-backup-<date>.webroost` appears there right away. *Import…* on another computer restores the apps.
+- [ ] **Look:** set an app's colour scheme to Dark: sites that follow the system (Claude, Outlook) turn dark within a few seconds. Add `body { outline: 4px solid red }` as custom CSS: the red frame appears; remove it: gone.
+- [ ] **Find:** Ctrl+F in any app opens the find bar top-right; typing highlights matches and shows "1/3"; Enter / Shift+Enter move; Esc closes it. With *Send all keyboard shortcuts to the page* ticked, Ctrl+F goes to the site instead.

@@ -3,11 +3,17 @@ import { debug, recentLog } from './log';
 import * as path from 'path';
 import { execFile } from 'child_process';
 import {
-  app, BrowserWindow, clipboard, ipcMain, desktopCapturer, Menu, MenuItemConstructorOptions, NativeImage, Notification, powerMonitor,
-  screen, session as electronSession, Session, shell, Tray, WebContents,
+  app, BrowserWindow, clipboard, ipcMain, desktopCapturer, globalShortcut, Menu, MenuItemConstructorOptions, NativeImage, nativeTheme,
+  Notification, powerMonitor, screen, session as electronSession, Session, shell, Tray, WebContents,
 } from 'electron';
 import { HidFilter, ResolvedApp, getApp, loadApps, upsertApp } from './config';
-import { dialScript, findCallLink, numberFromLink, selectorScript } from './calls';
+import { CallAction, callButtonScript, dialScript, findCallLink, isIncomingCall, numberFromLink, selectorScript } from './calls';
+import { CallPopup } from './callpopup';
+import { FindBar } from './findbar';
+import { inQuietHours } from './quiet';
+import { isSignInPage, SIGNIN_PROBE } from './signin';
+import { scheduleBackups } from './backup';
+import { NotifyOptions } from './notifications';
 import { badgeIcon, overlayBadge, parseUnread } from './badge';
 import { defaultIcon, imageFromBuffer, imageHasTransparency, loadIconFile, styleIcon } from './icons';
 import { desktopId, isInstalled, stableIcon } from './desktop';
@@ -80,33 +86,62 @@ export const UNREAD_PROBE = `(() => {
   return { folder, rows, probe };
 })()`;
 
-/** Runs in the page: sender/subject/preview of the first unread message row. */
-export const TOP_UNREAD = `(() => {
+/** Message rows in a mail list (Outlook and similar). */
+const MESSAGE_ROWS = `'[role=listbox] [role=option], [role=grid] [role=row], [role=option], [role=listitem], [role=article]'`;
+
+/**
+ * Page function: the pieces of a message row (sender, subject, preview, at
+ * most 4), the same for a popup and for finding that row again later.
+ */
+const ROW_PARTS = `(r) => {
   const TIME = /^(\\d{1,2}[:.]\\d{2}\\s*(am|pm)?|yesterday|today|(mon|tue|wed|thu|fri|sat|sun)[a-z]*\\.?(\\s+\\d{1,2}[:.]\\d{2}\\s*(am|pm)?)?|\\d{1,2}\\/\\d{1,2}(\\/\\d{2,4})?)$/i;
   const TIME_IN = /\\s+\\d{1,2}[:.]\\d{2}\\s*(?:am|pm)?\\s+/i;
-  const rows = document.querySelectorAll('[role=listbox] [role=option], [role=grid] [role=row], [role=option], [role=listitem], [role=article]');
-  for (const r of rows) {
-    const label = (r.getAttribute('aria-label') || '').toLowerCase();
-    if (!/\\bunread\\b/.test(label)) continue;
-    // Each piece (sender, subject, time, preview) is its own element even
-    // when the row's text is one line: read the innermost elements in order.
-    const parts = [];
-    for (const e of r.querySelectorAll('*')) {
-      if (e.childElementCount || e.closest('[aria-hidden=true]') || /^(button|svg|path|i)$/i.test(e.tagName)) continue;
-      const t = (e.textContent || '').replace(/\\s+/g, ' ').trim();
-      if (t.length < 2 || TIME.test(t) || parts[parts.length - 1] === t) continue;
-      parts.push(t);
-    }
-    if (parts.length >= 2) return parts.slice(0, 4);
-    // Fallback: the row's text, split around the time.
-    const text = (r.innerText || '').split('\\n').map((x) => x.trim()).filter((x) => x && !TIME.test(x));
-    if (text.length === 1) return text[0].split(TIME_IN).filter(Boolean).slice(0, 4);
-    if (text.length) return text.slice(0, 4);
-    const al = r.getAttribute('aria-label').replace(/^\\s*unread[,\\s]*/i, '').trim();
-    if (al) return [al];
+  // Each piece (sender, subject, time, preview) is its own element even
+  // when the row's text is one line: read the innermost elements in order.
+  const parts = [];
+  for (const e of r.querySelectorAll('*')) {
+    if (e.childElementCount || e.closest('[aria-hidden=true]') || /^(button|svg|path|i)$/i.test(e.tagName)) continue;
+    const t = (e.textContent || '').replace(/\\s+/g, ' ').trim();
+    if (t.length < 2 || TIME.test(t) || parts[parts.length - 1] === t) continue;
+    parts.push(t);
+  }
+  if (parts.length >= 2) return parts.slice(0, 4);
+  // Fallback: the row's text, split around the time.
+  const text = (r.innerText || '').split('\\n').map((x) => x.trim()).filter((x) => x && !TIME.test(x));
+  if (text.length === 1) return text[0].split(TIME_IN).filter(Boolean).slice(0, 4);
+  if (text.length) return text.slice(0, 4);
+  const al = (r.getAttribute('aria-label') || '').replace(/^\\s*unread[,\\s]*/i, '').trim();
+  return al ? [al] : [];
+}`;
+
+/** Runs in the page: sender/subject/preview of the first unread message row. */
+export const TOP_UNREAD = `(() => {
+  const partsOf = ${ROW_PARTS};
+  for (const r of document.querySelectorAll(${MESSAGE_ROWS})) {
+    if (!/\\bunread\\b/.test((r.getAttribute('aria-label') || '').toLowerCase())) continue;
+    const p = partsOf(r);
+    if (p.length) return p;
   }
   return [];
 })()`;
+
+/**
+ * Runs in the page: where the message row a popup was about is, as "row:x,y"
+ * for a real click (which opens it), or "none" if it isn't in the list.
+ */
+export function openMessageScript(lines: string[]): string {
+  return `(() => {
+  const partsOf = ${ROW_PARTS};
+  const want = ${JSON.stringify(lines.join('|'))};
+  for (const r of document.querySelectorAll(${MESSAGE_ROWS})) {
+    if (partsOf(r).join('|') !== want) continue;
+    r.scrollIntoView({ block: 'center' });
+    const b = r.getBoundingClientRect();
+    if (b.width > 0 && b.height > 0) return 'row:' + Math.round(b.left + Math.min(b.width / 2, 160)) + ',' + Math.round(b.top + b.height / 2);
+  }
+  return 'none';
+})()`;
+}
 
 function gdbus(args: string[]): Promise<string> {
   return new Promise((resolve) => {
@@ -149,6 +184,18 @@ export function cleanUserAgent(ua: string): string {
     .replace(/\sElectron\/\S+/g, '');
 }
 
+/** A real mouse click at "button:x,y" (from a page script), scaled by the zoom. False if there is nothing to click. */
+function clickAt(wc: WebContents, result: string): boolean {
+  const at = /^(?:button|row):(-?\d+),(-?\d+)$/.exec(result);
+  if (!at || wc.isDestroyed()) return false;
+  const z = wc.getZoomFactor();
+  const x = Math.round(Number(at[1]) * z), y = Math.round(Number(at[2]) * z);
+  wc.sendInputEvent({ type: 'mouseMove', x, y });
+  wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+  wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+  return true;
+}
+
 function hidMatches(filters: HidFilter[], d: { vendorId: number; productId: number }): boolean {
   return filters.some((f) => f.vendorId === d.vendorId && (f.productId == null || f.productId === d.productId));
 }
@@ -177,14 +224,18 @@ export class AppRuntime {
     this.notifications = new NotificationBridge({
       session: this.ses,
       appIcon: () => this.baseIcon,
-      isMuted: () => !!this.state.data.muted,
+      // Quiet hours count as muted: no popups, the badge keeps counting.
+      isMuted: () => !!this.state.data.muted || inQuietHours(this.cfg),
       urgent: !!cfg.urgent_notifications,
       raiseOnNotification: !!cfg.raise_on_notification,
       isAllowed: (u) => this.matcher.matches(u),
       activate: () => this.showAll(),
       appName: cfg.name,
       desktopEntry: desktopId(cfg.id),
+      siteNotification: (o, key) => this.onSiteNotification(o, key),
+      siteNotificationClosed: (key) => { if (key === this.callKey) { debug('call notification closed by the site'); this.endCall(); } },
     });
+    this.callPopup = new CallPopup((a) => { if (a === 'open') this.showAll(); else void this.pressCallButton(a); });
   }
 
   async start(): Promise<void> {
@@ -202,6 +253,11 @@ export class AppRuntime {
     this.watchGpuUnderX11();
     this.watchForNewVersion();
     this.watchUnreadInPage();
+    this.applyColorScheme();
+    this.registerHotkey();
+    this.watchSignIn();
+    scheduleBackups((m) => debug(m));
+    app.on('will-quit', () => globalShortcut.unregisterAll());
     ipcMain.on('wt:badge', (_e, count: number) => this.onAppBadge(Number(count)));
     ipcMain.on('wt:visibility', (e, state: string) => {
       if (e.sender === this.win.webContents) {
@@ -263,14 +319,8 @@ export class AppRuntime {
             : 'Number field found and filled, but no call button: Enter will be pressed instead. Right-click the call button and choose "Call button" to set it.');
         return;
       }
-      const at = /^button:(-?\d+),(-?\d+)$/.exec(result);
-      if (at) {
-        // A real mouse click on the call button.
-        const z = wc.getZoomFactor();
-        const x = Math.round(Number(at[1]) * z), y = Math.round(Number(at[2]) * z);
-        wc.sendInputEvent({ type: 'mouseMove', x, y });
-        wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
-        wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+      if (clickAt(wc, result)) {
+        // Clicked the call button with a real mouse click.
       } else if (result === 'no-button') {
         // Press a real Enter in the number field (some dialpads only call on Enter).
         wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return' });
@@ -289,21 +339,163 @@ export class AppRuntime {
     }
   }
 
-  /** Remember a click-to-call selector picked with the right-click menu. */
-  private async learnSelector(wc: WebContents, x: number, y: number, kind: 'input' | 'button' | 'open') {
+  /** Remember a selector picked with the right-click menu (click-to-call, incoming calls). */
+  private async learnSelector(wc: WebContents, x: number, y: number,
+    key: 'dial_input' | 'dial_button' | 'dial_open' | 'answer_button' | 'decline_button') {
+    const kind = key === 'dial_input' ? 'input' : key === 'dial_open' ? 'open' : 'button';
     try {
       const selector: string | null = await wc.executeJavaScript(selectorScript(x, y, kind), true);
       if (!selector) return;
-      const key = kind === 'input' ? 'dial_input' : kind === 'button' ? 'dial_button' : 'dial_open';
       const current = loadApps().find((a) => a.id === this.cfg.id);
       if (!current) return;
       upsertApp({ ...current, [key]: selector });
       (this.cfg as any)[key] = selector;
-      const what = kind === 'input' ? 'number field' : kind === 'button' ? 'call button' : 'dialpad tab';
-      this.notifications.notify(`${this.cfg.name}: click-to-call ${what} saved`, selector);
+      const what = {
+        dial_input: 'click-to-call number field', dial_button: 'click-to-call button', dial_open: 'click-to-call dialpad tab',
+        answer_button: 'Answer button', decline_button: 'Decline button',
+      }[key];
+      this.notifications.notify(`${this.cfg.name}: ${what} saved`, selector, undefined, true);
     } catch (e) {
       console.warn('[webroost] could not save selector', e);
     }
+  }
+
+  // ------------------------------------------------------------ incoming calls
+  private callPopup: CallPopup;
+  /** The site notification of the call that is ringing now. */
+  private callKey: string | null = null;
+
+  private onSiteNotification(o: NotifyOptions, key: string) {
+    if (!this.cfg.call_popup) return;
+    if (isIncomingCall(o.title, o.body)) {
+      debug(`incoming call: ${o.title}`);
+      this.callKey = key;
+      this.showAll();
+      this.callPopup.show({ app: this.cfg.name, title: o.title, body: o.body, icon: this.baseIcon });
+    } else if (this.callKey && /missed|ended|hung up|answered|connected/i.test(`${o.title} ${o.body}`)) {
+      this.endCall();
+    }
+  }
+
+  private endCall() {
+    this.callKey = null;
+    this.callPopup.close();
+  }
+
+  /** Answer / Decline from the call popup: press the softphone's own button. */
+  private async pressCallButton(action: CallAction) {
+    this.callKey = null;
+    this.showAll();
+    await new Promise((r) => setTimeout(r, 250));
+    const wc = this.win.webContents;
+    const selector = action === 'answer' ? this.cfg.answer_button : this.cfg.decline_button;
+    let result = 'none';
+    try { result = await wc.executeJavaScript(callButtonScript(action, selector), true); } catch { /* page busy */ }
+    debug(`call ${action}: ${result}`);
+    if (!clickAt(wc, result)) {
+      const label = action === 'answer' ? 'Answer' : 'Decline';
+      this.notifications.notify(`${this.cfg.name}: couldn't find the ${label} button`,
+        `Press it in the window. To make the popup work next time, right-click the ${label} button while a call rings and choose "Incoming calls" > "${label} button".`,
+        undefined, true);
+    }
+  }
+
+  // ------------------------------------------------------- signed out
+  /** When the app landed on a sign-in page (0 = signed in), and whether we told you. */
+  private signInSince = 0;
+  private signInNotified = false;
+
+  /** Signed out (single sign-on expired)? Say so, instead of quietly missing mail and calls. */
+  private watchSignIn() {
+    const check = async () => {
+      if (this.quitting || this.win.isDestroyed()) return;
+      const wc = this.win.webContents;
+      const url = wc.getURL();
+      if (!url || wc.isLoading()) return;
+      let form = false;
+      if (this.matcher.matches(url)) {
+        try { form = !!(await wc.executeJavaScript(SIGNIN_PROBE, true)); } catch { return; }
+      }
+      const signIn = isSignInPage(url, this.matcher, form);
+      if (!signIn) {
+        if (this.signInSince) {
+          debug('signed in again');
+          this.signInSince = 0;
+          this.signInNotified = false;
+          this.setUnread(this.unread, true);
+          this.refreshMenu();
+        }
+        return;
+      }
+      const now = Date.now();
+      if (!this.signInSince) {
+        this.signInSince = now;
+        debug(`on a sign-in page: ${new URL(url).origin}${new URL(url).pathname}`);
+        this.setUnread(this.unread, true);
+        this.refreshMenu();
+      }
+      // Give sign-in redirects and your own typing time; don't tell you about a
+      // window you're looking at.
+      const looking = this.win.isVisible() && this.win.isFocused();
+      if (this.signInNotified || looking || this.cfg.ignore_sign_out || now - this.signInSince < 45_000) return;
+      if (this.state.data.muted || inQuietHours(this.cfg)) return; // tell you once they're over
+      this.signInNotified = true;
+      console.warn(`[webroost:${this.cfg.id}] signed out: notifying`);
+      this.notifications.notify(`${this.cfg.name} needs you to sign in again`,
+        'You were signed out, so notifications and calls may not come through. Click to open it and sign in.',
+        () => this.showAll(), true);
+    };
+    setInterval(() => void check(), 15_000);
+    this.win.webContents.on('did-navigate', () => setTimeout(() => void check(), 3000));
+  }
+
+  private signedOut(): boolean { return !!this.signInSince && Date.now() - this.signInSince >= 45_000; }
+
+  // ------------------------------------------------------ global hotkey
+  private hotkey: string | null = null;
+  private hotkeyStatus = 'none';
+
+  /** Show or hide the app from anywhere (on Wayland through the desktop's global shortcuts portal). */
+  private registerHotkey() {
+    const want = this.cfg.hotkey?.trim() || null;
+    if (want === this.hotkey) return;
+    if (this.hotkey) { try { globalShortcut.unregister(this.hotkey); } catch { /* not registered */ } }
+    this.hotkey = want;
+    if (!want) { this.hotkeyStatus = 'none'; return; }
+    let ok = false;
+    try { ok = globalShortcut.register(want, () => { debug(`hotkey ${want}`); this.toggle(); }); } catch (e) { debug(`hotkey ${want}: ${e}`); }
+    this.hotkeyStatus = ok ? `${want} registered` : `${want} could not be registered (in use by another app?)`;
+    debug(`hotkey: ${this.hotkeyStatus}`);
+    if (!ok && this.state.data.hotkeyWarned !== want) {
+      this.state.update({ hotkeyWarned: want });
+      this.notifications.notify(`${this.cfg.name}: shortcut ${want} isn't available`,
+        'Another app may already use it. Pick a different one in the app\'s settings.', undefined, true);
+    }
+  }
+
+  // --------------------------------------------- page look: theme and CSS
+  private applyColorScheme() {
+    nativeTheme.themeSource = this.cfg.color_scheme ?? 'system';
+  }
+
+  private cssKeys = new Map<WebContents, string>();
+
+  /** Add the app's custom CSS to a page (only pages on the app's own sites). */
+  private async applyCss(wc: WebContents) {
+    if (wc.isDestroyed()) return;
+    const old = this.cssKeys.get(wc);
+    if (old) { this.cssKeys.delete(wc); try { await wc.removeInsertedCSS(old); } catch { /* page gone */ } }
+    const css = this.cfg.custom_css?.trim();
+    if (!css || !this.matcher.matches(wc.getURL())) return;
+    try { this.cssKeys.set(wc, await wc.insertCSS(css, { cssOrigin: 'user' })); } catch (e) { debug(`custom CSS: ${e}`); }
+  }
+
+  private findBars = new WeakMap<BrowserWindow, FindBar>();
+
+  private findBar(win: BrowserWindow, wc: WebContents): FindBar {
+    let bar = this.findBars.get(win);
+    if (!bar) { bar = new FindBar(win, wc); this.findBars.set(win, bar); }
+    return bar;
   }
 
   // ------------------------------------------------------------ memory limit
@@ -423,6 +615,10 @@ export class AppRuntime {
           });
         }
         if (fresh.name !== before.name) this.tray?.setToolTip(fresh.name);
+        if (fresh.hotkey !== before.hotkey) this.registerHotkey();
+        if (fresh.color_scheme !== before.color_scheme) this.applyColorScheme();
+        if (fresh.custom_css !== before.custom_css) for (const w of this.windows()) void this.applyCss(w.webContents);
+        if (!fresh.call_popup) this.endCall();
         this.refreshMenu();
         debug('settings reloaded from apps.yaml');
       } catch (e) {
@@ -562,6 +758,7 @@ export class AppRuntime {
       `session: ${process.env.XDG_SESSION_TYPE ?? '?'} desktop: ${process.env.XDG_CURRENT_DESKTOP ?? '?'} flatpak: ${IN_FLATPAK}`,
       `notifications supported: ${Notification.isSupported()} muted: ${!!this.state.data.muted} sent by: ${this.notifications.popups.method()}`,
       ...server,
+      `signed out: ${this.signInSince ? `since ${new Date(this.signInSince).toLocaleTimeString()}` : 'no'} hotkey: ${this.hotkeyStatus} quiet hours now: ${inQuietHours(this.cfg)} call popup: ${!!this.cfg.call_popup}`,
       `unread shown: ${this.unread} active source: ${this.activeSource() ?? 'none'} sources: ${JSON.stringify(this.counts)}`,
       '',
       'Settings:',
@@ -615,10 +812,25 @@ export class AppRuntime {
     if (lines.length) {
       const [first, ...rest] = lines;
       const body = [rest.join('\n').slice(0, 300), totalText].filter(Boolean).join('\n');
-      this.notifications.notify(`${first.slice(0, 80)}${many}`, body);
+      // Clicking the popup opens that message, not just the inbox.
+      this.notifications.notify(`${first.slice(0, 80)}${many}`, body, () => void this.openMessage(lines));
     } else {
       this.notifications.notify(added === 1 ? 'New message' : `${added} new messages`, totalText || `in ${this.cfg.name}`);
     }
+  }
+
+  /** Show the app and click the message row a new-mail popup was about. */
+  private async openMessage(lines: string[]) {
+    this.showAll();
+    const wc = this.win.webContents;
+    // The window may need a moment to draw after coming out of the tray.
+    for (const wait of [300, 700, 1500]) {
+      await new Promise((r) => setTimeout(r, wait));
+      let result = 'none';
+      try { result = await wc.executeJavaScript(openMessageScript(lines), true); } catch { /* navigating */ }
+      if (clickAt(wc, result)) { debug('opened the message from its popup'); return; }
+    }
+    debug('message from the popup is no longer in the list; showing the app');
   }
 
   // ------------------------------------------------ restart after an update
@@ -1020,12 +1232,17 @@ export class AppRuntime {
     });
 
     wc.on('context-menu', (_e, p) => this.contextMenu(wc, p));
+    wc.on('dom-ready', () => void this.applyCss(wc));
+    wc.once('destroyed', () => this.cssKeys.delete(wc));
     wc.on('before-input-event', (e, input) => {
       if (input.type !== 'keyDown' || this.cfg.pass_shortcuts) return;
       const ctrl = input.control || input.meta;
       const key = input.key.toLowerCase();
       const act = (fn: () => void) => { e.preventDefault(); fn(); };
-      if ((ctrl && key === 'r' && !input.shift) || input.key === 'F5') act(() => wc.reload());
+      const bar = this.findBars.get(win);
+      if (ctrl && key === 'f' && !input.shift && !input.alt) act(() => this.findBar(win, wc).show());
+      else if (input.key === 'Escape' && bar?.isOpen()) act(() => bar.close());
+      else if ((ctrl && key === 'r' && !input.shift) || input.key === 'F5') act(() => wc.reload());
       else if (ctrl && input.shift && key === 'r') act(() => wc.reloadIgnoringCache());
       else if ((ctrl && input.shift && key === 'i') || input.key === 'F12') act(() => wc.toggleDevTools());
       else if (ctrl && (key === '=' || key === '+')) act(() => this.zoom(wc, 0.1));
@@ -1084,14 +1301,24 @@ export class AppRuntime {
       items.push({ type: 'separator' }, {
         label: 'Use for click-to-call',
         submenu: [
-          { label: 'Number field (dialpad input)', click: () => void this.learnSelector(wc, p.x, p.y, 'input') },
-          { label: 'Call button', click: () => void this.learnSelector(wc, p.x, p.y, 'button') },
-          { label: 'Dialpad tab (opens the number field)', click: () => void this.learnSelector(wc, p.x, p.y, 'open') },
+          { label: 'Number field (dialpad input)', click: () => void this.learnSelector(wc, p.x, p.y, 'dial_input') },
+          { label: 'Call button', click: () => void this.learnSelector(wc, p.x, p.y, 'dial_button') },
+          { label: 'Dialpad tab (opens the number field)', click: () => void this.learnSelector(wc, p.x, p.y, 'dial_open') },
           { type: 'separator' },
           { label: 'Test (fills in 123, does not call)', click: () => void this.dial('tel:123', true) },
         ],
       });
     }
+    if (this.cfg.call_popup) {
+      items.push({ type: 'separator' }, {
+        label: 'Incoming calls',
+        submenu: [
+          { label: 'Answer button', click: () => void this.learnSelector(wc, p.x, p.y, 'answer_button') },
+          { label: 'Decline button', click: () => void this.learnSelector(wc, p.x, p.y, 'decline_button') },
+        ],
+      });
+    }
+    items.push({ type: 'separator' }, { label: 'Find in page…', accelerator: 'Ctrl+F', click: () => this.findBar(BrowserWindow.fromWebContents(wc) ?? this.win, wc).show() });
     items.push({ type: 'separator' }, { label: 'Inspect element', click: () => wc.inspectElement(p.x, p.y) });
     Menu.buildFromTemplate(items).popup();
   }
@@ -1234,6 +1461,7 @@ export class AppRuntime {
     if (!this.tray) return;
     const visible = this.win && !this.win.isDestroyed() && this.win.isVisible();
     this.tray.setContextMenu(Menu.buildFromTemplate([
+      ...(this.signInSince ? [{ label: `Signed out: sign in to ${this.cfg.name}…`, click: () => this.showAll() }, { type: 'separator' as const }] : []),
       { label: visible ? `Hide ${this.cfg.name}` : `Show ${this.cfg.name}`, click: () => (visible ? this.hideAll() : this.showAll()) },
       { label: 'Reload', click: () => this.reload() },
       {
@@ -1271,7 +1499,8 @@ export class AppRuntime {
     if (n === this.unread && !force) return;
     this.unread = n;
     this.tray?.setImage(this.trayImage());
-    this.tray?.setToolTip(n > 0 ? `${this.cfg.name} — ${n} unread` : this.cfg.name);
+    const status = this.signInSince ? ' — signed out' : n > 0 ? ` — ${n} unread` : '';
+    this.tray?.setToolTip(`${this.cfg.name}${status}`);
     if (IS_WINDOWS) {
       // Windows has no taskbar count: a small badge over the taskbar button.
       if (!this.win.isDestroyed()) this.win.setOverlayIcon(n > 0 ? overlayBadge(n) : null, n > 0 ? `${n} unread` : '');

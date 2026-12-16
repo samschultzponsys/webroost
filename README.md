@@ -12,7 +12,7 @@ desktop app: own window, tray icon, login, notifications, unread badge, autostar
   <a href="#install">Install</a> ·
   <a href="#moving-from-pwa-pop">Moving from PWA Pop</a> ·
   <a href="TESTING.md">Test checklist</a>
-  <br>Current version: <b>5.1</b> · Windows 10 / 11 · Linux (KDE Plasma, GNOME, XFCE, Cinnamon…), X11 and Wayland
+  <br>Current version: <b>5.3</b> · Windows 10 / 11 · Linux (KDE Plasma, GNOME, XFCE, Cinnamon…), X11 and Wayland
 </p>
 
 <p align="center"><img src="docs/screenshots/manager.png" width="820" alt="The WebRoost manager listing four apps with their status, memory use and buttons"></p>
@@ -52,8 +52,13 @@ on Wayland** and working on any desktop with a system tray.
 | **Tray icon per app** | Left-click shows or hides the app. Right-click: Show/Hide, Reload, Send test notification, Mute, Save diagnostics…, Manage apps…, Quit. Unread count badge on the icon. |
 | **Close and minimize to tray** | Close (and Ctrl+W) always hides to the tray, and minimize does too (on by default for new apps; on KDE Plasma via a small KWin script). Calls keep ringing in the tray. |
 | **Always awake** | No background throttling, so calls ring and mail arrives while the app is hidden. |
-| **Notifications** | Native popups via the desktop's notification service, labelled with each app's name and icon. Optional urgent mode for incoming calls; mute per app. |
-| **New-mail popups** | *Notify when the unread count goes up*: for sites like the new Outlook, whose own notifications need Chrome's web push. |
+| **Notifications** | Native popups via the desktop's notification service, labelled with each app's name and icon. Optional urgent mode for incoming calls; mute per app; quiet hours per app (evenings, weekends). |
+| **New-mail popups** | *Notify when the unread count goes up*: for sites like the new Outlook, whose own notifications need Chrome's web push. Clicking the popup opens that email. |
+| **Signed-out alerts** | When single sign-on expires and an app ends up on a sign-in page, you get "ConnectWise needs you to sign in again" instead of silently missing mail and calls. |
+| **Incoming calls** | An always-on-top popup with the caller and **Answer** / **Decline**, and the softphone window comes up. Headset buttons keep working. |
+| **Global shortcuts** | Show or hide an app from anywhere, e.g. Ctrl+Alt+O for Outlook (works on KDE Wayland through the desktop's shortcuts portal). |
+| **Find in page** | Ctrl+F, like in a browser. |
+| **Your own look** | Per app: force light or dark pages, and add your own CSS to hide banners or tidy up a site. |
 | **Own login per app** | Separate browser profiles. Session cookies are kept for 14 days, so SSO logins survive restarts. |
 | **Permissions** | Microphone, camera, notifications, clipboard and speaker selection are granted automatically, but **only** for the app's own sites. Everything else is denied. |
 | **Headsets (WebHID)** | Your configured headset (e.g. Yealink WH64) is selected automatically, so answer, hang-up and mute buttons work. |
@@ -61,7 +66,7 @@ on Wayland** and working on any desktop with a system tray.
 | **Links and sign-in** | The app and its sign-in pages (OIDC, SAML, Microsoft, Google…) stay inside; other links open in your browser. Pop-up windows such as a time entry open at a usable, remembered size. |
 | **Memory** | A live per-app view with a 6-hour history, plus an optional memory limit: reload, then restart, but never during a call or while you type. |
 | **Duplicates** | Second account on the same site: one click gives it its own login, a different icon colour and a label. |
-| **Export / import** | Move all apps with settings and icons to another computer in one file. |
+| **Export / import, backups** | Move all apps with settings and icons to another computer in one file, and keep a daily automatic backup in a folder of your choice (e.g. a synced cloud drive). |
 | **Updates** | Checks GitHub Releases, verifies every download against `SHA256SUMS.txt`, installs it (or gives you the exact command), then restarts everything onto the new version, waiting until you're not on a call. |
 | **Diagnostics** | *Save diagnostics…* writes a text file with settings, notification and unread-count status and a recent log. No terminal needed. |
 
@@ -159,6 +164,24 @@ In **Manage apps → Edit**:
   phone. See [Click-to-call](#click-to-call).
 - **Memory limit**: e.g. 1500 MB. The app is reloaded, then restarted, when it
   goes over, but never during a call or while you're using it.
+- **Tell me when I've been signed out**: on by default. If an app sits on a
+  sign-in page for about a minute while you aren't looking at it, a
+  notification says so; its tray tooltip and menu show *Signed out* too.
+- **Incoming calls** (under the phone app setting): the window comes up and an
+  always-on-top popup shows the caller with **Answer** and **Decline**. See
+  [Incoming calls](#incoming-calls).
+- **Show / hide from anywhere**: click the field and press the shortcut, e.g.
+  Ctrl+Alt+O. On KDE Plasma (Wayland) Plasma asks once to allow it, and it
+  appears in *System Settings → Shortcuts*, where you can change it.
+- **Quiet hours**: no popups between two times (e.g. 18:00 to 08:00) and,
+  optionally, all weekend. The tray badge keeps counting. Leave them off for
+  your phone app so calls always ring.
+- **Look: dark mode and custom style**: force light or dark pages for sites
+  that follow the system setting, and add your own CSS (e.g.
+  `.promo-banner { display: none !important; }`).
+
+**Ctrl+F** finds text in the page (Enter / Shift+Enter for next / previous,
+Esc to close).
 
 ## Moving from PWA Pop
 
@@ -221,12 +244,33 @@ appears but the call doesn't start, right-click inside the softphone:
 
 The menu only appears in the app that handles phone links.
 
+## Incoming calls
+
+Tick **Incoming calls: bring the window up and show an always-on-top popup**
+for your softphone (e.g. Linkus). When a call rings, the window comes up and a
+small popup in the bottom-right corner shows the caller with **Answer** and
+**Decline**, above every other window. Clicking the caller shows the app. The
+popup goes away when the call is answered or stops ringing, including when you
+answer on the headset.
+
+WebRoost finds the softphone's own Answer and Decline buttons by their labels.
+If a button isn't found (you get a notification saying so), right-click it
+while a call rings and choose **Incoming calls → Answer button** (or
+**Decline button**); it is remembered from then on.
+
 ## Moving to another computer
 
 **Export…** in the manager saves every app, with its settings and icon, to one
 `.webroost` file. On the other computer, install WebRoost and use **Import…**
 (also on the empty start screen). The apps get their menu and autostart entries.
 Logins don't travel in the file, so sign in to each app once.
+
+**Automatic backups:** click **Backups…** in the manager and choose a folder,
+ideally one that syncs to the cloud (OneDrive, Nextcloud, Google Drive…).
+WebRoost then saves the same export file there every day
+(`webroost-backup-<date>.webroost`) and keeps the last 14. Any running app or
+the manager makes the backup, so it happens even if you never open the
+manager. To restore, use **Import…** with the newest file.
 
 ## Several accounts on the same site
 
@@ -350,6 +394,14 @@ seconds. A full, commented example is in [`examples/apps.yaml`](examples/apps.ya
 | `memory_limit_mb` | – | Reload, then restart, the app above this many MB. Never during calls or while you're using it. |
 | `handle_schemes` | – | Link types this app opens and dials, e.g. `[tel, callto, sip]`. Only one app has them at a time. |
 | `dial_input`, `dial_button`, `dial_open` | – | Click-to-call targets, set from the softphone's right-click menu. |
+| `call_popup` | `false` | Incoming calls: bring the window up and show an always-on-top popup with Answer / Decline. |
+| `answer_button`, `decline_button` | – | The softphone's Answer and Decline buttons, set from its right-click menu (otherwise found by their labels). |
+| `ignore_sign_out` | `false` | Don't notify when the app ends up on a sign-in page. |
+| `hotkey` | – | Global shortcut that shows or hides the app, e.g. `Ctrl+Alt+O`. |
+| `quiet_from`, `quiet_to` | – | Quiet hours, e.g. `"18:00"` to `"08:00"` (may run past midnight): no popups, the badge keeps counting. |
+| `quiet_weekends` | `false` | Quiet all Saturday and Sunday. |
+| `color_scheme` | system | `light` or `dark` pages for sites that follow the system colour scheme. |
+| `custom_css` | – | Your own CSS, added to every page of the app on its allowed origins. |
 | `pass_shortcuts` | `false` | Send every key combination to the page (remote desktop tools, web terminals) instead of handling Ctrl+W/R, F5, F12, Alt+←/→ and zoom. |
 | `reload_on_resume` | `false` | Reload after suspend (re-registers softphones). |
 | `ignore_certificate_errors` | `false` | Accept self-signed certificates, on allowed origins only. |
@@ -446,6 +498,10 @@ Unit tests: `npm test`. Manual release checks: [TESTING.md](TESTING.md).
 * Optional: enable **Settings → Pages → Source: GitHub Actions** to publish a
   Flatpak repository at `https://samschultzponsys.github.io/webroost/`, so
   Flatpak installs from it update through Discover and `flatpak update`.
+* Optional: sign the Windows installer (no SmartScreen "unknown publisher"
+  warning) by adding two repository secrets: `WIN_CSC_LINK`, the code-signing
+  certificate as a base64-encoded `.pfx`, and `WIN_CSC_KEY_PASSWORD`, its
+  password. Without them the installer is built unsigned.
 
 ## License
 

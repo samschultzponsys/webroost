@@ -131,6 +131,53 @@ export function selectorScript(x: number, y: number, kind: 'input' | 'button' | 
   }})(${Math.round(x)}, ${Math.round(y)}, ${JSON.stringify(kind)})`;
 }
 
+// ------------------------------------------------------------ incoming calls
+
+/**
+ * Does a notification from the softphone announce an incoming call? Linkus
+ * and most web softphones raise one ("Incoming call", "John is calling…",
+ * "Call from 102") that stays on screen until answered.
+ */
+export function isIncomingCall(title: string, body: string): boolean {
+  const t = `${title}\n${body}`;
+  if (/missed|voicemail|ended|hung up|call (?:log|history|recording)/i.test(t)) return false;
+  return /incoming|is calling|calling you|\bringing\b|call from|inbound call|new call/i.test(t);
+}
+
+export type CallAction = 'answer' | 'decline';
+
+/**
+ * Runs in the softphone page: where the Answer (or Decline) button of the
+ * ringing call is, as "button:x,y" for a real mouse click, or "none". Uses the
+ * selector taught via the right-click menu first, then the button's label.
+ */
+export function callButtonScript(action: CallAction, selector?: string): string {
+  return `(${function (action: string, selector: string | null) {
+    const visible = (e: Element | null) => {
+      if (!e) return false;
+      const r = (e as HTMLElement).getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden';
+    };
+    const label = (e: Element) => {
+      const cls = typeof (e as any).className === 'string' ? (e as any).className : ((e as any).className?.baseVal || '');
+      const text = (e.textContent || '').trim();
+      return [e.getAttribute('aria-label'), e.getAttribute('title'), e.id, cls, text.length < 30 ? text : '']
+        .filter(Boolean).join(' ').toLowerCase();
+    };
+    let btn: Element | null = null;
+    try { btn = selector ? document.querySelector(selector) : null; } catch { btn = null; }
+    if (!visible(btn)) {
+      const want = action === 'answer' ? /(^|[\s_-])(answer|accept|pick-?up)([\s_-]|$)/ : /(^|[\s_-])(decline|reject|ignore|refuse|hang-?up|end-?call)([\s_-]|$)/;
+      btn = ([...document.querySelectorAll('button, [role=button], a, [class*=answer], [class*=accept], [class*=decline], [class*=reject], [class*=hangup]')] as Element[])
+        .filter(visible).filter((e) => !/video|transfer|record|setting/.test(label(e))).find((e) => want.test(label(e))) || null;
+    }
+    if (!btn) return 'none';
+    (btn as HTMLElement).scrollIntoView({ block: 'center', inline: 'center' });
+    const r = (btn as HTMLElement).getBoundingClientRect();
+    return `button:${Math.round(r.left + r.width / 2)},${Math.round(r.top + r.height / 2)}`;
+  }})(${JSON.stringify(action)}, ${JSON.stringify(selector ?? null)})`;
+}
+
 // ------------------------------------------------- default handler (mimeapps)
 
 const MIMEAPPS = () => path.join(CONFIG_HOME, 'mimeapps.list');

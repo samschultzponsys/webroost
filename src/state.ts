@@ -10,6 +10,8 @@ export interface AppState {
   /** Last size of the app's own pop-up windows (e.g. ConnectWise's Time Entry). */
   popupSize?: { width: number; height: number };
   muted?: boolean;
+  /** A global shortcut that couldn't be registered, already reported once. */
+  hotkeyWarned?: string;
   zoom?: number;
   /** The site's own icon has been adopted (icon_auto). */
   iconAdopted?: boolean;

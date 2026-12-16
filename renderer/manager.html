@@ -15,6 +15,7 @@
     </div>
     <div class="spacer"></div>
     <button id="btn-memory" class="ghost" title="Memory use per app">Memory</button>
+    <button id="btn-backup" class="ghost" title="Daily automatic backups of your apps and settings">Backups…</button>
     <button id="btn-import" class="ghost" title="Add apps from a WebRoost export file">Import…</button>
     <button id="btn-export" class="ghost" title="Save all apps and their icons to one file, to set up another computer">Export…</button>
     <button id="btn-config" class="ghost" title="Open apps.yaml in your editor">Edit apps.yaml</button>
@@ -81,6 +82,25 @@
       <p id="mem-idle" class="hint"></p>
       <p class="hint">Measured about once a minute by each running app. Shared memory is split fairly between the processes that use it (PSS), so the numbers add up. The graph shows the last 6 hours.</p>
       <div class="actions"><button type="submit" class="primary">Close</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="backup">
+    <form method="dialog" class="guide">
+      <h2>Automatic backups</h2>
+      <p>Once a day WebRoost saves all your apps, their settings and icons to a folder you choose, such as a synced cloud drive. To restore on a new computer, use <strong>Import…</strong> and pick the newest backup file.</p>
+      <label class="inline">Folder
+        <input id="b-dir" type="text" readonly placeholder="Backups are off">
+        <button type="button" id="btn-b-pick" class="ghost">Choose…</button>
+        <button type="button" id="btn-b-off" class="link">Turn off</button>
+      </label>
+      <label class="inline">Keep the last <input id="b-keep" type="number" min="1" max="365" value="14"> days</label>
+      <p id="b-status" class="hint"></p>
+      <p class="hint">Sign-ins aren't included: they are encrypted with this computer's keyring, so you sign in once after restoring.</p>
+      <div class="actions">
+        <button type="button" id="btn-b-now" class="ghost">Back up now</button>
+        <button type="submit" class="primary">Close</button>
+      </div>
     </form>
   </dialog>
 
@@ -152,7 +172,9 @@
         <label class="check"><input type="checkbox" id="f-unread"> <span>Notify when the unread count goes up. Use this for sites whose own notifications don't show here, like the new Outlook.</span></label>
         <label class="check sub"><input type="checkbox" id="f-unread-only"> <span>Only pop up when the new message can be shown (sender and subject); skip plain "New message" popups.</span></label>
         <label class="check sub"><input type="checkbox" id="f-unread-total"> <span>Add the unread total to these popups.</span></label>
+        <label class="check"><input type="checkbox" id="f-signout" checked> <span>Tell me when I've been signed out (e.g. single sign-on expired), so I don't miss mail or calls</span></label>
         <label class="check"><input type="checkbox" id="f-calls"> <span>Primary phone app: open phone links (<code>tel:</code>, <code>callto:</code>, <code>sip:</code>) here and dial them, e.g. Linkus. Only one app can be the phone app.</span></label>
+        <label class="check sub"><input type="checkbox" id="f-callpopup"> <span>Incoming calls: bring the window up and show an always-on-top popup with Answer and Decline. Headset buttons keep working.</span></label>
         <label class="check"><input type="checkbox" id="f-resume"> <span>Reload after the computer wakes from sleep</span></label>
         <label class="check"><input type="checkbox" id="f-keys"> <span>Send all keyboard shortcuts to the page (remote desktop tools like MeshCentral). Ctrl+W, Ctrl+R, F5 and F12 then go to the site.</span></label>
         <label class="check"><input type="checkbox" id="f-cert"> <span>Accept self-signed certificates (on-premise servers only)</span></label>
@@ -161,6 +183,35 @@
           <span class="muted">MB. Over the limit the page reloads (you stay signed in); if that isn't enough the app restarts. Never during a call or while you're using it.</span>
         </label>
       </fieldset>
+
+      <fieldset>
+        <legend>Shortcut and quiet hours</legend>
+        <label class="inline">Show / hide from anywhere
+          <input id="f-hotkey" type="text" readonly placeholder="Click, then press e.g. Ctrl+Alt+O" spellcheck="false">
+          <button type="button" id="btn-hotkey-clear" class="link">Clear</button>
+        </label>
+        <p class="hint">A global keyboard shortcut. On KDE Wayland, Plasma asks once to allow it; you can change it later in System Settings → Shortcuts.</p>
+        <label class="inline">Quiet hours: no popups from
+          <input id="f-quiet-from" type="time"> to <input id="f-quiet-to" type="time">
+        </label>
+        <label class="check"><input type="checkbox" id="f-quiet-weekends"> <span>Quiet all weekend</span></label>
+        <p class="hint">The tray badge keeps counting. Leave quiet hours off for your phone app so calls always ring.</p>
+      </fieldset>
+
+      <details id="look-section">
+        <summary>Look: dark mode and custom style</summary>
+        <label class="inline">Colour scheme
+          <select id="f-scheme">
+            <option value="">Follow the system</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        <p class="hint">For sites that follow the system's light or dark setting (Outlook, Claude and many others).</p>
+        <label>Custom CSS <span class="muted">(added to every page of this app, e.g. <code>.promo-banner { display: none !important; }</code>)</span>
+          <textarea id="f-css" rows="5" spellcheck="false" placeholder="/* your own style rules */"></textarea>
+        </label>
+      </details>
 
       <details>
         <summary>Allowed origins &amp; permissions</summary>

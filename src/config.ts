@@ -79,6 +79,23 @@ export interface AppConfig {
   dial_input?: string;
   dial_button?: string;
   dial_open?: string;
+  /** Don't notify when the app ends up on a sign-in page (signed out). */
+  ignore_sign_out?: boolean;
+  /** Incoming calls: an always-on-top popup with Answer / Decline, and the window comes up. */
+  call_popup?: boolean;
+  /** CSS selectors of the softphone's Answer and Decline buttons, taught via the right-click menu. */
+  answer_button?: string;
+  decline_button?: string;
+  /** Global shortcut that shows or hides the app from anywhere, e.g. "Ctrl+Alt+O". */
+  hotkey?: string;
+  /** Quiet hours: no popups between quiet_from and quiet_to ("18:00", "08:00"), and on weekends. */
+  quiet_from?: string;
+  quiet_to?: string;
+  quiet_weekends?: boolean;
+  /** Your own CSS, added to every page of the app (hide banners, tidy up layouts). */
+  custom_css?: string;
+  /** Light or dark pages for sites that follow the system colour scheme (default: follow the system). */
+  color_scheme?: 'light' | 'dark';
 }
 
 /** AppConfig with defaults filled in. */
@@ -88,6 +105,17 @@ export interface ResolvedApp extends AppConfig {
   start_hidden: boolean;
   autostart: boolean;
   iconPath: string | null;
+}
+
+const MODIFIERS = /^(ctrl|control|alt|shift|super|meta|cmd|command|cmdorctrl|commandorcontrol|option|altgr)$/i;
+const KEYS = /^([a-z0-9]|f([1-9]|1\d|2[0-4])|space|tab|enter|return|backspace|delete|insert|home|end|pageup|pagedown|up|down|left|right|escape|esc|plus|[-=,./;'`\[\]\\])$/i;
+
+/** "Ctrl+Alt+O": at least one modifier and one ordinary key, in Electron's accelerator form. */
+export function isAccelerator(s: string): boolean {
+  const parts = s.split('+').map((p) => p.trim());
+  if (parts.length < 2 || parts.some((p) => !p)) return false;
+  const key = parts.pop()!;
+  return parts.every((p) => MODIFIERS.test(p)) && KEYS.test(key);
 }
 
 export const ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
@@ -145,6 +173,11 @@ function validate(raw: any, index: number): AppConfig {
     if (typeof d?.vendorId !== 'number') throw new Error(`${raw.id}: every hid_devices entry needs a numeric vendorId`);
   }
   if (raw.allowed_origins != null && !Array.isArray(raw.allowed_origins)) throw new Error(`${raw.id}: allowed_origins must be a list`);
+  if (raw.color_scheme != null && raw.color_scheme !== 'light' && raw.color_scheme !== 'dark') throw new Error(`${raw.id}: color_scheme must be light or dark`);
+  for (const k of ['quiet_from', 'quiet_to']) {
+    if (raw[k] != null && !/^\s*([01]?\d|2[0-3]):[0-5]\d\s*$/.test(String(raw[k]))) throw new Error(`${raw.id}: ${k} must be a time like 18:00`);
+  }
+  if (raw.hotkey != null && (typeof raw.hotkey !== 'string' || !isAccelerator(raw.hotkey))) throw new Error(`${raw.id}: hotkey must look like Ctrl+Alt+O`);
   return { ...raw, name: typeof raw.name === 'string' ? raw.name : raw.id } as AppConfig;
 }
 

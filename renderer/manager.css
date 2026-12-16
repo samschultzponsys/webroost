@@ -171,3 +171,6 @@ dialog#memory { width: min(760px, 96vw); }
 }
 
 label.check.sub { margin-left: 26px; font-size: 13px; }
+label.inline input#b-dir { flex: 1; min-width: 180px; width: auto; }
+label.inline input#f-hotkey { width: 190px; }
+label.inline input[type=time] { width: auto; }

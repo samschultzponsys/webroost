@@ -104,7 +104,9 @@ export function desktopQuote(arg: string): string {
 
 /** Release version as MAJOR.MINOR (package.json keeps a .0 patch for npm). */
 export function releaseVersion(): string {
-  return app.getVersion().split('.').slice(0, 2).join('.');
+  // Outside Electron (unit tests), read package.json.
+  const v = app?.getVersion?.() ?? require('../package.json').version;
+  return String(v).split('.').slice(0, 2).join('.');
 }
 
 /**

@@ -38,3 +38,10 @@ if (fs.existsSync(metaFile)) {
   const meta = fs.readFileSync(metaFile, 'utf8');
   fs.writeFileSync(metaFile, meta.replace('<releases>', `<releases>\n    <release version="${next}" date="${date}"/>`));
 }
+
+// …and the version shown at the top of the README.
+const readmeFile = path.join(root, 'README.md');
+if (fs.existsSync(readmeFile)) {
+  const readme = fs.readFileSync(readmeFile, 'utf8');
+  fs.writeFileSync(readmeFile, readme.replace(/Current version: <b>[\d.]+<\/b>/, `Current version: <b>${next}</b>`));
+}

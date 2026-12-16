@@ -434,6 +434,15 @@ async function openEditor(cfg, iconUrl, mode = cfg ? 'edit' : 'add') {
   $('#f-mintray').checked = cfg ? !!cfg.minimize_to_tray : true;
   $('#f-cert').checked = !!cfg?.ignore_certificate_errors;
   $('#f-memlimit').value = cfg?.memory_limit_mb || '';
+  $('#f-signout').checked = !cfg?.ignore_sign_out;
+  $('#f-callpopup').checked = !!cfg?.call_popup;
+  $('#f-hotkey').value = cfg?.hotkey || '';
+  $('#f-quiet-from').value = cfg?.quiet_from || '';
+  $('#f-quiet-to').value = cfg?.quiet_to || '';
+  $('#f-quiet-weekends').checked = !!cfg?.quiet_weekends;
+  $('#f-scheme').value = cfg?.color_scheme || '';
+  $('#f-css').value = cfg?.custom_css || '';
+  $('#look-section').open = !!(cfg?.color_scheme || cfg?.custom_css);
   $('#f-calls').checked = !!(cfg?.handle_schemes || []).length;
   const phoneApp = apps.find((a) => (a.config.handle_schemes || []).length && a.config.id !== cfg?.id);
   $('#f-calls').parentElement.title = phoneApp ? `Ticking this takes over from ${phoneApp.config.name}` : '';
@@ -464,8 +473,10 @@ function openDuplicate(c, baseIcon) {
     icon_label: n ? String(n) : '',
   };
   delete copy.icon;
-  // Only one app should own phone links.
+  // Only one app should own phone links (and a shortcut can only open one app).
   delete copy.handle_schemes;
+  delete copy.call_popup;
+  delete copy.hotkey;
   openEditor(copy, baseIcon, 'duplicate');
 }
 
@@ -539,6 +550,20 @@ async function save(ev) {
   opt('minimize_to_tray', $('#f-mintray').checked);
   opt('ignore_certificate_errors', $('#f-cert').checked);
   opt('icon_auto', iconAuto);
+  opt('ignore_sign_out', !$('#f-signout').checked);
+  opt('call_popup', $('#f-callpopup').checked);
+  opt('quiet_weekends', $('#f-quiet-weekends').checked);
+  const hotkey = $('#f-hotkey').value.trim();
+  const clash = hotkey && apps.find((a) => a.config.hotkey === hotkey && a.config.id !== (editing?.id ?? id));
+  if (clash) { setError(`${hotkey} already opens ${clash.config.name}. Pick a different shortcut.`); return; }
+  const text = (key, v) => { if (v) cfg[key] = v; else delete cfg[key]; };
+  text('hotkey', hotkey);
+  const qFrom = $('#f-quiet-from').value, qTo = $('#f-quiet-to').value;
+  if (!!qFrom !== !!qTo) { setError('Quiet hours need both a start and an end time.'); return; }
+  text('quiet_from', qFrom);
+  text('quiet_to', qTo);
+  text('color_scheme', $('#f-scheme').value);
+  text('custom_css', $('#f-css').value.trim());
   if ($('#f-calls').checked) cfg.handle_schemes = ['tel', 'callto', 'sip']; else delete cfg.handle_schemes;
   const memText = $('#f-memlimit').value.trim();
   const mem = parseInt(memText, 10);
@@ -569,6 +594,50 @@ async function save(ev) {
     btn.disabled = false;
   }
 }
+
+// ---------------------------------------------------------- global hotkey
+const KEY_NAMES = { ' ': 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', '+': 'Plus' };
+
+/** The key in Electron accelerator form, or null for modifiers and keys a shortcut can't use. */
+function acceleratorKey(e) {
+  if (/^Key[A-Z]$/.test(e.code)) return e.code.slice(3);
+  if (/^Digit\d$/.test(e.code)) return e.code.slice(5);
+  if (/^F([1-9]|1\d|2[0-4])$/.test(e.key)) return e.key;
+  if (KEY_NAMES[e.key]) return KEY_NAMES[e.key];
+  if (['Home', 'End', 'PageUp', 'PageDown', 'Insert', 'Delete', 'Tab', 'Enter', 'Backspace'].includes(e.key)) return e.key;
+  if (/^[-=,./;'`\[\]\\]$/.test(e.key)) return e.key;
+  return null;
+}
+
+$('#f-hotkey').addEventListener('keydown', (e) => {
+  if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) return; // leave the field
+  e.preventDefault();
+  const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean);
+  if ((e.key === 'Backspace' || e.key === 'Delete' || e.key === 'Escape') && !mods.length) { e.target.value = ''; return; }
+  const key = acceleratorKey(e);
+  if (!key) return; // still holding modifiers
+  if (!mods.length || (mods.length === 1 && mods[0] === 'Shift')) { toast('Use Ctrl, Alt or Super with the key, e.g. Ctrl+Alt+O'); return; }
+  e.target.value = [...mods, key].join('+');
+});
+$('#btn-hotkey-clear').addEventListener('click', () => { $('#f-hotkey').value = ''; });
+
+// ---------------------------------------------------------------- backups
+async function showBackup() {
+  const s = await api.backupGet();
+  $('#b-dir').value = s.dir || '';
+  $('#b-keep').value = s.keep || 14;
+  $('#btn-b-off').classList.toggle('hidden', !s.dir);
+  $('#btn-b-now').disabled = !s.dir;
+  const last = s.lastAt ? `Last backup: ${new Date(s.lastAt).toLocaleString()}${s.lastFile ? ` (${s.lastFile.split(/[\\/]/).pop()})` : ''}.` : 'No backup yet.';
+  $('#b-status').textContent = s.dir ? `${last}${s.lastError ? ` Last problem: ${s.lastError}` : ''}` : 'Choose a folder to turn on daily backups.';
+  const d = $('#backup');
+  if (!d.open) d.showModal();
+}
+$('#btn-backup').addEventListener('click', () => guard(showBackup));
+$('#btn-b-pick').addEventListener('click', () => guard(async () => { if (await api.backupPick()) { await api.backupNow(); toast('Backups are on. The first one is saved.'); } await showBackup(); }));
+$('#btn-b-off').addEventListener('click', () => guard(async () => { await api.backupSet(null, null); await showBackup(); toast('Automatic backups are off'); }));
+$('#b-keep').addEventListener('change', () => guard(async () => { await api.backupSet(undefined, parseInt($('#b-keep').value, 10) || 14); }));
+$('#btn-b-now').addEventListener('click', () => guard(async () => { const f = await api.backupNow(); toast(`Backup saved: ${f}`); await showBackup(); }));
 
 // ------------------------------------------------------------------ wire
 $('#btn-add').addEventListener('click', () => openEditor(null));

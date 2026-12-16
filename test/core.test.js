@@ -260,3 +260,115 @@ test('Flatpak metainfo lists the current release first', () => {
   assert.strictEqual(first[1], release,
     `metainfo's newest release is ${first[1]} but package.json is ${release}: run npm run version:bump instead of editing the version by hand`);
 });
+
+test('quiet hours: same-day and overnight ranges, weekends', () => {
+  const { inQuietHours, parseClock } = require('../dist/quiet');
+  const at = (d, h, m = 0) => new Date(2026, 11, d, h, m); // Dec 2026: 14th is a Monday
+  assert.strictEqual(parseClock('18:00'), 1080);
+  assert.strictEqual(parseClock('24:00'), null);
+  const evening = { quiet_from: '18:00', quiet_to: '08:00' };
+  assert.ok(inQuietHours(evening, at(14, 18, 0)));
+  assert.ok(inQuietHours(evening, at(14, 23, 30)));
+  assert.ok(inQuietHours(evening, at(15, 7, 59)));
+  assert.ok(!inQuietHours(evening, at(15, 8, 0)));
+  assert.ok(!inQuietHours(evening, at(14, 12, 0)));
+  const lunch = { quiet_from: '12:00', quiet_to: '13:00' };
+  assert.ok(inQuietHours(lunch, at(14, 12, 30)));
+  assert.ok(!inQuietHours(lunch, at(14, 13, 0)));
+  assert.ok(inQuietHours({ quiet_weekends: true }, at(19, 10)));  // Saturday
+  assert.ok(inQuietHours({ quiet_weekends: true }, at(20, 10)));  // Sunday
+  assert.ok(!inQuietHours({ quiet_weekends: true }, at(18, 10))); // Friday
+  assert.ok(!inQuietHours({}, at(14, 3)));
+});
+
+test('signed-out detection: identity provider pages and the app\'s own login page', () => {
+  const { isSignInPage } = require('../dist/signin');
+  const m = new OriginMatcher(['https://outlook.office.com', 'https://na.myconnectwise.net']);
+  assert.ok(isSignInPage('https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x', m));
+  assert.ok(isSignInPage('https://sso.connectwise.com/login', m));
+  assert.ok(isSignInPage('https://na.myconnectwise.net/v4_6_release/login', m));
+  assert.ok(isSignInPage('https://outlook.office.com/mail/', m, true), 'a login form on the app\'s own page');
+  assert.ok(!isSignInPage('https://outlook.office.com/mail/inbox', m));
+  assert.ok(!isSignInPage('https://example.com/news', m));
+  assert.ok(!isSignInPage('about:blank', m));
+});
+
+test('incoming-call notifications', () => {
+  const { isIncomingCall, callButtonScript } = require('../dist/calls');
+  assert.ok(isIncomingCall('Incoming call', 'John Smith 102'));
+  assert.ok(isIncomingCall('John Smith is calling', ''));
+  assert.ok(isIncomingCall('Linkus', 'Call from +1 205 979 7522'));
+  assert.ok(!isIncomingCall('Missed call', 'Call from 102'));
+  assert.ok(!isIncomingCall('New voicemail', 'from 102'));
+  assert.ok(!isIncomingCall('Inbox', 'Meeting notes'));
+  // The page scripts must at least parse.
+  new Function(`return ${callButtonScript('answer')}`);
+  new Function(`return ${callButtonScript('decline', '#x')}`);
+});
+
+test('global hotkeys are validated as accelerators', () => {
+  assert.ok(config.isAccelerator('Ctrl+Alt+O'));
+  assert.ok(config.isAccelerator('Super+F5'));
+  assert.ok(config.isAccelerator('Ctrl+Shift+/'));
+  assert.ok(!config.isAccelerator('O'));
+  assert.ok(!config.isAccelerator('Ctrl+'));
+  assert.ok(!config.isAccelerator('Ctrl+Hello'));
+  assert.ok(!config.isAccelerator('Banana+O'));
+});
+
+test('new-mail page scripts parse, and a popup can find its message row again', () => {
+  const { TOP_UNREAD, openMessageScript } = require('../dist/runtime');
+  new Function(`return ${TOP_UNREAD}`);
+  const script = openMessageScript(['Jane Doe', 'Quote for "rack" \\ 2']);
+  new Function(`return ${script}`);
+  assert.ok(script.includes(JSON.stringify('Jane Doe|Quote for "rack" \\ 2')));
+});
+
+test('backups: one file per day, only our own old files are pruned', () => {
+  const { backupName, backupsToPrune, backupDue } = require('../dist/backup');
+  assert.strictEqual(backupName(new Date(2026, 0, 5)), 'webroost-backup-2026-01-05.webroost');
+  const files = ['webroost-backup-2026-01-01.webroost', 'webroost-backup-2026-01-03.webroost',
+    'webroost-backup-2026-01-02.webroost', 'notes.txt', 'webroost-backup-old.webroost'];
+  assert.deepStrictEqual(backupsToPrune(files, 2), ['webroost-backup-2026-01-01.webroost']);
+  assert.deepStrictEqual(backupsToPrune(files, 0), ['webroost-backup-2026-01-02.webroost', 'webroost-backup-2026-01-01.webroost']);
+  assert.ok(!backupDue({}));
+  assert.ok(backupDue({ dir: '/x' }));
+  assert.ok(!backupDue({ dir: '/x', lastAt: Date.now() - 3600_000 }));
+  assert.ok(backupDue({ dir: '/x', lastAt: Date.now() - 25 * 3600_000 }));
+});
+
+test('backups write an importable export to the chosen folder', () => {
+  const { writeBackupSettings, backupNow, readBackupSettings } = require('../dist/backup');
+  const { parseExport } = require('../dist/transfer');
+  const dir = path.join(tmp, 'backups');
+  config.upsertApp({ id: 'mail', name: 'Mail', url: 'https://mail.example.com' });
+  writeBackupSettings({ dir, keep: 3 });
+  const file = backupNow();
+  assert.ok(file.startsWith(dir));
+  assert.ok(parseExport(fs.readFileSync(file, 'utf8')).apps.length >= 1);
+  assert.ok(readBackupSettings().lastAt > 0);
+  config.removeApp('mail');
+});
+
+test('new settings round-trip through apps.yaml', () => {
+  config.upsertApp({
+    id: 'phone', name: 'Phone', url: 'https://pbx.example.com', call_popup: true, hotkey: 'Ctrl+Alt+L',
+    quiet_from: '18:00', quiet_to: '08:00', quiet_weekends: true, color_scheme: 'dark', custom_css: '.ad { display: none }',
+  });
+  const a = config.loadApps().find((x) => x.id === 'phone');
+  assert.strictEqual(a.hotkey, 'Ctrl+Alt+L');
+  assert.strictEqual(a.color_scheme, 'dark');
+  assert.strictEqual(a.quiet_to, '08:00');
+  assert.ok(a.call_popup);
+  assert.throws(() => config.upsertApp({ id: 'bad', name: 'Bad', url: 'https://x.com', quiet_from: '25:00' }), /quiet_from/);
+  assert.throws(() => config.upsertApp({ id: 'bad', name: 'Bad', url: 'https://x.com', color_scheme: 'blue' }), /color_scheme/);
+  config.removeApp('phone');
+});
+
+test('README shows the current version', () => {
+  const { release } = require('../scripts/version');
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+  const shown = /Current version: <b>([\d.]+)<\/b>/.exec(readme);
+  assert.ok(shown, 'README has no "Current version" line');
+  assert.strictEqual(shown[1], release, 'README version is stale: run npm run version:bump instead of editing the version by hand');
+});

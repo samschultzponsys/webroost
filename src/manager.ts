@@ -12,6 +12,7 @@ import { StateStore } from './state';
 import { IconStyle, styleIcon } from './icons';
 import { COLOR_ORDER } from './iconstyle';
 import { applyImport, buildExport, parseExport } from './transfer';
+import { backupNow, readBackupSettings, scheduleBackups, writeBackupSettings } from './backup';
 import { autoCheckEnabled, checkForUpdates, downloadUpdate, installUpdate, setAutoCheck, updateGuide } from './updater';
 
 /**
@@ -261,6 +262,24 @@ function registerIpc(win: BrowserWindow) {
   h('app:copy', (text: string) => { clipboard.writeText(String(text)); return true; });
   h('update:getAuto', () => autoCheckEnabled());
   h('update:setAuto', (on: boolean) => { setAutoCheck(!!on); return true; });
+  h('backup:get', () => readBackupSettings());
+  h('backup:pick', async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: 'Folder for automatic backups', properties: ['openDirectory', 'createDirectory'],
+      defaultPath: readBackupSettings().dir || app.getPath('documents'),
+    });
+    if (r.canceled || !r.filePaths[0]) return false;
+    writeBackupSettings({ ...readBackupSettings(), dir: r.filePaths[0], lastError: undefined });
+    return true;
+  });
+  h('backup:set', (dir: string | null | undefined, keep: number | null | undefined) => {
+    const s = readBackupSettings();
+    if (dir === null) { delete s.dir; delete s.lastError; }
+    if (typeof keep === 'number' && keep >= 1 && keep <= 365) s.keep = Math.round(keep);
+    writeBackupSettings(s);
+    return true;
+  });
+  h('backup:now', () => backupNow());
   h('app:openExternal', (url: string) => { if (/^https?:/.test(url)) void shell.openExternal(url); });
 }
 
@@ -339,6 +358,7 @@ export async function runManager(): Promise<void> {
   await win.loadFile(assetPath('renderer', 'manager.html'));
   if (IS_WINDOWS) void reopenAfterUpdate();
   watchForNewVersion(win);
+  scheduleBackups((m) => console.log(`[webroost] ${m}`));
 }
 
 /**

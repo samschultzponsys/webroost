@@ -26,6 +26,9 @@ export interface NotificationHost {
   /** App name and desktop entry id the popups are labelled with. */
   appName: string;
   desktopEntry: string;
+  /** A notification from the site is shown (e.g. an incoming call), and when the site closes it again. */
+  siteNotification?(o: NotifyOptions, key: string): void;
+  siteNotificationClosed?(key: string): void;
 }
 
 /** Where a notification came from: a page (WebContents) or a service worker. */
@@ -104,6 +107,8 @@ export class NotificationBridge {
 
   private closeFrom(src: Source, id: number) {
     for (const l of this.live.values()) if (l.src === src && l.id === id) l.n.close();
+    // Reported even when the desktop already took the popup down.
+    this.host.siteNotificationClosed?.(`${src.key}:${id}`);
   }
 
   private async icon(url: string): Promise<NativeImage> {
@@ -148,7 +153,7 @@ export class NotificationBridge {
     // Same tag replaces the previous notification, like Chrome does.
     if (o.tag) {
       for (const [k, l] of this.live) {
-        if (l.src === src && l.tag === o.tag) { this.live.delete(k); l.n.close(); }
+        if (l.src === src && l.tag === o.tag) { this.live.delete(k); l.n.close(); this.host.siteNotificationClosed?.(`${src.key}:${l.id}`); }
       }
     }
 
@@ -161,6 +166,7 @@ export class NotificationBridge {
     }
 
     if (this.host.raiseOnNotification) this.host.activate();
+    this.host.siteNotification?.(o, `${src.key}:${o.id}`);
 
     const urgent = this.host.urgent || o.requireInteraction;
     const entry: Live = { n: { close: () => {} }, src, key, tag: o.tag, id: o.id };
@@ -170,6 +176,8 @@ export class NotificationBridge {
     }, {
       onShow: () => src.send(o.id, 'show'),
       onClick: () => { this.host.activate(); src.send(o.id, 'click'); },
+      // The desktop closing the popup (timeout, dismissed) isn't the site ending
+      // the call, so siteNotificationClosed is only reported from closeFrom.
       onClose: () => { this.live.delete(key); src.send(o.id, 'close'); },
       onFail: (err) => {
         console.warn(`[webroost] notification failed: ${err}`);
@@ -179,9 +187,9 @@ export class NotificationBridge {
     });
   }
 
-  /** Native notification raised by webroost itself (downloads etc.). */
-  notify(title: string, body: string, onClick?: () => void) {
-    if (this.host.isMuted()) { debug(`notification skipped (muted): ${title}`); return; }
+  /** Native notification raised by webroost itself (downloads etc.). `always` skips mute and quiet hours. */
+  notify(title: string, body: string, onClick?: () => void, always = false) {
+    if (!always && this.host.isMuted()) { debug(`notification skipped (muted or quiet hours): ${title}`); return; }
     if (!Notification.isSupported()) { console.warn('[webroost] native notifications are not supported here'); return; }
     debug(`showing notification (${this.popups.method()}): ${title} | ${body}`);
     const key = `self:${Date.now()}:${Math.random()}`;
