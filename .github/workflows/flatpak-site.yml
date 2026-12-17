@@ -1,0 +1,81 @@
+name: Publish Flatpak repository
+
+# Publishes the Flatpak repository (GitHub Pages) from an already released
+# .flatpak file, without rebuilding anything. Release builds publish it by
+# themselves; use this when GitHub Pages was switched on after a release, or
+# to publish an older version again. Run it from the Actions tab.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish, e.g. 5.4 (empty: the latest release)"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flatpak-site
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.get.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Flatpak tools
+        timeout-minutes: 12
+        run: |
+          APT="-o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          for attempt in 1 2 3; do
+            if sudo apt-get $APT update && sudo apt-get $APT install -y --no-install-recommends flatpak ostree; then exit 0; fi
+            echo "::warning::apt failed (attempt $attempt), retrying in 30 s"; sleep 30
+          done
+          exit 1
+
+      - name: Download and verify the release's .flatpak
+        id: get
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT: ${{ inputs.version }}
+        run: |
+          TAG=${WANT:+v$WANT}
+          [ -n "$TAG" ] || TAG=$(gh release view --repo "${{ github.repository }}" --json tagName --jq .tagName)
+          V=${TAG#v}
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          mkdir dl
+          gh release download "$TAG" --repo "${{ github.repository }}" --dir dl \
+            --pattern "webroost-$V-x86_64.flatpak" --pattern SHA256SUMS.txt
+          (cd dl && grep " webroost-$V-x86_64.flatpak$" SHA256SUMS.txt | sha256sum -c -)
+
+      - name: Build the repository and site
+        env:
+          V: ${{ steps.get.outputs.version }}
+          REPO_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/repo/
+        run: |
+          ostree init --mode=archive-z2 --repo=repo
+          flatpak build-import-bundle repo "dl/webroost-$V-x86_64.flatpak"
+          flatpak build-update-repo --title="WebRoost" --default-branch=stable --prune repo
+          ostree refs --repo=repo
+          bash scripts/flatpak-site.sh repo site "$V" "$REPO_URL" "${{ github.repository }}"
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

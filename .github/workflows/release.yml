@@ -160,17 +160,7 @@ jobs:
             repo "../release/webroost-$V-x86_64.flatpak" io.github.samschultzponsys.WebRoost stable
 
           # GitHub Pages site: the OSTree repository + .flatpakrepo/.flatpakref files.
-          SITE=../site; mkdir -p $SITE
-          cp -a repo $SITE/repo
-          rm -rf $SITE/repo/tmp $SITE/repo/.lock
-          cp ../assets/icons/128x128.png $SITE/icon.png
-          GPGLINE=""; [ -n "$PUBKEY" ] && GPGLINE="GPGKey=$(base64 -w0 "$PUBKEY")"
-          printf '[Flatpak Repo]\nTitle=WebRoost\nUrl=%s\nHomepage=https://github.com/%s\nComment=Web apps that live in your tray\nIcon=%sicon.png\nDefaultBranch=stable\n%s\n' \
-            "$REPO_URL" "${{ github.repository }}" "${REPO_URL%repo/}" "$GPGLINE" > $SITE/webroost.flatpakrepo
-          printf '[Flatpak Ref]\nTitle=WebRoost\nName=io.github.samschultzponsys.WebRoost\nBranch=stable\nUrl=%s\nSuggestRemoteName=webroost\nHomepage=https://github.com/%s\nIcon=%sicon.png\nRuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo\nIsRuntime=false\n%s\n' \
-            "$REPO_URL" "${{ github.repository }}" "${REPO_URL%repo/}" "$GPGLINE" > $SITE/webroost.flatpakref
-          sed "s|@VERSION@|$V|g" site-index.html > $SITE/index.html
-          touch $SITE/.nojekyll
+          bash ../scripts/flatpak-site.sh repo ../site "$V" "$REPO_URL" "${{ github.repository }}" "$PUBKEY"
           # Only publish when GitHub Pages is switched on (Settings -> Pages ->
           # Source: GitHub Actions); otherwise the deploy fails on every release.
           if gh api "repos/${{ github.repository }}/pages" >/dev/null 2>&1; then
