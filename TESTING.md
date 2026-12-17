@@ -97,3 +97,12 @@ see show/hide events, denied permissions and redirects that leave
 - [ ] **Backups:** *Backups…* → *Choose…* a folder: a `webroost-backup-<date>.webroost` appears there right away. *Import…* on another computer restores the apps.
 - [ ] **Look:** set an app's colour scheme to Dark: sites that follow the system (Claude, Outlook) turn dark within a few seconds. Add `body { outline: 4px solid red }` as custom CSS: the red frame appears; remove it: gone.
 - [ ] **Find:** Ctrl+F in any app opens the find bar top-right; typing highlights matches and shows "1/3"; Enter / Shift+Enter move; Esc closes it. With *Send all keyboard shortcuts to the page* ticked, Ctrl+F goes to the site instead.
+
+## 12. In-app updates (since 5.4)
+Install the previous release first, then publish (or wait for) a newer one. Use **Check now** in the manager to skip the 12-hour wait.
+- [ ] **Flatpak, repository online:** within a few minutes of the check, "WebRoost <new> installed" appears without any click; `flatpak list --app --columns=application,version | grep -i roost` shows the new version; running apps restart onto it when idle.
+- [ ] **Flatpak, repository offline:** the notification says an update is available; clicking it opens the manager, downloads and verifies the `.flatpak`, and Discover opens with an Install/Update button.
+- [ ] **AppImage / tar.gz:** updated without a click; the tar.gz folder's previous version is in `<folder>.old`.
+- [ ] **rpm / deb / pacman:** clicking the notification opens the manager, asks for the password once, and updates the package.
+- [ ] **Windows:** clicking the notification installs and reopens the apps. Leaving the PC idle for 10+ minutes (no call) installs it by itself.
+- [ ] Untick *Install them automatically*: the next update only notifies.

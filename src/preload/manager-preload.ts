@@ -35,5 +35,8 @@ contextBridge.exposeInMainWorld('webroost', {
   backupNow: call('backup:now'),
   getAutoUpdate: call('update:getAuto'),
   setAutoUpdate: call('update:setAuto'),
+  getAutoInstall: call('update:getAutoInstall'),
+  setAutoInstall: call('update:setAutoInstall'),
+  onStartInstall: (cb: () => void) => { ipcRenderer.on('update:start', () => cb()); },
   onUpdateProgress: (cb: (p: number) => void) => { ipcRenderer.on('update:progress', (_e, p: number) => cb(p)); },
 });

@@ -683,18 +683,27 @@ function showUpdate(u) {
   banner.classList.remove('hidden');
   $('#update-title').textContent = `WebRoost ${u.latest} is available`;
   const how = {
-    flatpak: 'Click "How to update" for the steps for this Flatpak.',
+    flatpak: 'Installing updates the Flatpak in place, no terminal needed.',
     appimage: 'Installing replaces this AppImage file.',
+    nsis: 'Installing closes your apps, updates WebRoost and reopens them.',
     rpm: 'Installing asks for your password and updates the package.',
     deb: 'Installing asks for your password and updates the package.',
     pacman: 'Installing asks for your password and updates the package.',
-    manual: 'Click "How to update" for the steps.',
+    manual: u.canInstall ? 'Installing replaces this folder.' : 'Click "How to update" for the steps.',
     dev: 'You are running from source: git pull to update.',
   }[u.kind] || '';
   $('#update-text').textContent = `You have ${u.current}. ${how}`;
   $('#btn-update-install').classList.toggle('hidden', !u.canInstall);
   $('#btn-update-howto').classList.toggle('hidden', u.canInstall);
 }
+
+/** Opened from an "update available" notification: install straight away. */
+async function startInstall() {
+  await checkUpdate(true);
+  if (lastUpdate?.canInstall) $('#btn-update-install').click();
+  else if (lastUpdate?.available) await showGuide();
+}
+api.onStartInstall(() => guard(startInstall));
 
 async function checkUpdate(force) {
   const u = await api.checkUpdate(force);
@@ -772,7 +781,11 @@ api.onUpdateProgress((p) => {
   if (g && g.disabled && !g.textContent.includes('✓')) g.textContent = pct;
   else $('#btn-update-install').textContent = pct;
 });
-$('#f-autoupdate').addEventListener('change', (e) => guard(() => api.setAutoUpdate(e.target.checked)));
+$('#f-autoupdate').addEventListener('change', (e) => guard(async () => {
+  await api.setAutoUpdate(e.target.checked);
+  $('#f-autoinstall').disabled = !e.target.checked;
+}));
+$('#f-autoinstall').addEventListener('change', (e) => guard(() => api.setAutoInstall(e.target.checked)));
 
 (async () => {
   const info = await api.info();
@@ -785,7 +798,10 @@ $('#f-autoupdate').addEventListener('change', (e) => guard(() => api.setAutoUpda
   for (const c of iconColors) sel.append(el('option', { value: c }, c.charAt(0).toUpperCase() + c.slice(1)));
   await refresh();
   $('#f-autoupdate').checked = await api.getAutoUpdate();
-  if ($('#f-autoupdate').checked) checkUpdate(false).catch(() => {});
+  $('#f-autoinstall').checked = await api.getAutoInstall();
+  $('#f-autoinstall').disabled = !$('#f-autoupdate').checked;
+  if (new URLSearchParams(location.search).has('install')) guard(startInstall);
+  else if ($('#f-autoupdate').checked) checkUpdate(false).catch(() => {});
 })();
 
 // ---------------------------------------------------------------- memory

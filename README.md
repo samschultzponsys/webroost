@@ -12,7 +12,7 @@ desktop app: own window, tray icon, login, notifications, unread badge, autostar
   <a href="#install">Install</a> ·
   <a href="#moving-from-pwa-pop">Moving from PWA Pop</a> ·
   <a href="TESTING.md">Test checklist</a>
-  <br>Current version: <b>5.3</b> · Windows 10 / 11 · Linux (KDE Plasma, GNOME, XFCE, Cinnamon…), X11 and Wayland
+  <br>Current version: <b>5.4</b> · Windows 10 / 11 · Linux (KDE Plasma, GNOME, XFCE, Cinnamon…), X11 and Wayland
 </p>
 
 <p align="center"><img src="docs/screenshots/manager.png" width="820" alt="The WebRoost manager listing four apps with their status, memory use and buttons"></p>
@@ -67,7 +67,7 @@ on Wayland** and working on any desktop with a system tray.
 | **Memory** | A live per-app view with a 6-hour history, plus an optional memory limit: reload, then restart, but never during a call or while you type. |
 | **Duplicates** | Second account on the same site: one click gives it its own login, a different icon colour and a label. |
 | **Export / import, backups** | Move all apps with settings and icons to another computer in one file, and keep a daily automatic backup in a folder of your choice (e.g. a synced cloud drive). |
-| **Updates** | Checks GitHub Releases, verifies every download against `SHA256SUMS.txt`, installs it (or gives you the exact command), then restarts everything onto the new version, waiting until you're not on a call. |
+| **Updates** | Updates itself on every platform: checks GitHub Releases, verifies every download against `SHA256SUMS.txt`, installs it in the app (Flatpak, AppImage and tar.gz fully automatically), then restarts everything onto the new version, waiting until you're not on a call. |
 | **Diagnostics** | *Save diagnostics…* writes a text file with settings, notification and unread-count status and a recent log. No terminal needed. |
 
 ## Install
@@ -287,21 +287,27 @@ Both run side by side, each with its own window, tray icon and taskbar entry.
 
 ## Updates
 
-WebRoost checks GitHub Releases shortly after it starts and then every 12 hours,
-and tells you once per new version with a notification, a tray menu item and a
-banner in the manager.
+WebRoost updates itself. It checks GitHub Releases shortly after it starts and
+then every 12 hours, and every download is checked against the release's
+`SHA256SUMS.txt` before it is installed. Running apps then restart onto the
+new version by themselves, waiting until you're not on a call or typing.
 
-| Installed as | Updating |
+| Installed as | How it updates |
 |---|---|
-| Windows installer | **Install update** downloads the installer and checks it against `SHA256SUMS.txt`, closes your apps (saving their sign-ins), installs it and reopens them. |
-| AppImage, rpm, deb, pacman | **Install update** downloads the release, verifies it against `SHA256SUMS.txt` and installs it (with your password for system packages). Then every running app restarts onto it, waiting until you're not on a call. |
-| Flatpak | **How to update** gives a one-line command that downloads, verifies and installs it, then restarts the apps; **Download** saves the verified file to `~/Downloads`. Installed from the Flatpak repository (if enabled), Discover and `flatpak update` handle it. |
-| tar.gz | You're told about the release; download it yourself. |
+| Flatpak | **Automatically**, through Flatpak's own update service (no terminal, no extra permissions), from the WebRoost Flatpak repository. If that isn't possible (repository offline, or a version that needs new permissions), you get a notification: click it, and WebRoost downloads the new version and opens it in Discover / GNOME Software with an **Install** button. |
+| AppImage | **Automatically**: the AppImage file is replaced in place. |
+| tar.gz | **Automatically** when the folder is writable: the new version is unpacked next to it and the folders are swapped (the previous one is kept as `<folder>.old`). |
+| rpm, deb, pacman | A notification: click it and enter your password; the package is updated. |
+| Windows | A notification: click it to install now. Otherwise it installs by itself once you've been away from the computer for 10 minutes and no app is on a call; your apps close and reopen around it. |
 
-**How to update** in the manager's footer shows the exact steps for your
-install, including a copyable one-line command that downloads, verifies and
-installs the right package. To update the Flatpak straight to the latest
-release from a terminal, and restart running apps onto it:
+Untick **Install them automatically** in the manager's footer to be asked
+first instead; untick **Check for updates automatically** to turn updates off.
+The manager's update banner always has an **Install update** button.
+
+**Fallback.** If installing in the app ever fails, **How to update** in the
+manager's footer has the exact steps for your install, including a one-line
+command. For the Flatpak (installs or updates to the latest release, verified,
+then restarts running apps onto it):
 
 ```bash
 V=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/samschultzponsys/webroost/releases/latest | sed 's#.*/tag/v##'); cd ~/Downloads && curl -fL -o webroost-$V-x86_64.flatpak https://github.com/samschultzponsys/webroost/releases/download/v$V/webroost-$V-x86_64.flatpak && curl -fsSL https://github.com/samschultzponsys/webroost/releases/download/v$V/SHA256SUMS.txt | grep " webroost-$V-x86_64.flatpak$" | sha256sum -c - && flatpak install -y --user ./webroost-$V-x86_64.flatpak && flatpak run --branch=stable io.github.samschultzponsys.WebRoost --restart-all

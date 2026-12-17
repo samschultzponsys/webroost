@@ -247,7 +247,7 @@ function main() {
   writeVersionMarker();
   app.whenReady().then(async () => {
     const { runManager } = await import('./manager');
-    await runManager();
+    await runManager(flag('--install-update'));
   }).catch((e) => fail(e?.stack ?? String(e)));
 }
 

@@ -1,20 +1,26 @@
 /*
  * Update checks and installs.
  *
- * Every install flavour checks GitHub Releases (at most every 12 h) and tells
- * the user once per new version. Installing is flavour-specific:
+ * Every install flavour checks GitHub Releases (at most every 12 h). Installing
+ * happens inside the app (the terminal commands in the guide are a fallback):
+ *   Flatpak             the Flatpak portal installs it from the WebRoost
+ *                       repository; failing that, the verified .flatpak file is
+ *                       opened in the software center (Discover) to install
  *   AppImage            download, verify SHA-256, replace the AppImage file
+ *   tar.gz              download, verify, unpack next to this copy and swap folders
  *   rpm / deb / pacman  download, verify SHA-256, install with pkexec + dnf/apt/pacman
- *   Flatpak             handled by Flatpak itself (Discover / `flatpak update`)
- *                       from the WebRoost Flatpak repository on GitHub Pages
- *   tar.gz / source     notify only, with a link to the release
+ *   Windows             download, verify, run the installer silently
+ * Flatpak, AppImage and tar.gz installs update automatically (no password
+ * needed); the others ask with one click. Running apps restart onto the new
+ * version when they're not in use.
  */
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFile, spawn } from 'child_process';
-import { app, net } from 'electron';
+import { app, net, shell } from 'electron';
+import { portalUpdate } from './flatpak-update';
 import { ensureDir, flatpakBranch, IN_FLATPAK, releaseVersion, STATE_DIR } from './paths';
 
 export const REPO = 'samschultzponsys/webroost';
@@ -43,6 +49,10 @@ interface UpdateState {
   assets?: Record<string, string>; // name -> download url
   notified?: string;
   autoCheck?: boolean;
+  /** Install updates by themselves (default on). */
+  autoInstall?: boolean;
+  /** Version an automatic install was last attempted for (once per version). */
+  autoTried?: string;
 }
 
 function readState(): UpdateState {
@@ -94,12 +104,30 @@ function assetName(kind: InstallKind, v: string): string | null {
     case 'deb': return `webroost-${v}-amd64.deb`;
     case 'pacman': return `webroost-${v}-x64.pacman`;
     case 'nsis': return `webroost-${v}-x64-setup.exe`;
+    case 'flatpak': return `webroost-${v}-x86_64.flatpak`;
+    case 'manual': return `webroost-${v}-x64.tar.gz`;
     default: return null;
   }
 }
 
+/** Folder of an unpacked tar.gz install, if WebRoost may replace it (its parent is writable). */
+function manualDir(): string | null {
+  try {
+    const dir = path.dirname(fs.realpathSync(process.execPath));
+    fs.accessSync(path.dirname(dir), fs.constants.W_OK);
+    fs.accessSync(dir, fs.constants.W_OK);
+    return dir;
+  } catch { return null; }
+}
+
 function canInstall(kind: InstallKind): boolean {
-  return kind === 'appimage' || kind === 'rpm' || kind === 'deb' || kind === 'pacman' || kind === 'nsis';
+  if (kind === 'manual') return !!manualDir();
+  return kind === 'appimage' || kind === 'rpm' || kind === 'deb' || kind === 'pacman' || kind === 'nsis' || kind === 'flatpak';
+}
+
+/** Installs that can update without asking (no password, no installer window, nothing closed). */
+export function updatesSilently(kind: InstallKind): boolean {
+  return kind === 'flatpak' || kind === 'appimage' || kind === 'manual';
 }
 
 function info(s: UpdateState, kind: InstallKind, error?: string): UpdateInfo {
@@ -154,6 +182,20 @@ export async function checkForUpdates(force = false): Promise<UpdateInfo> {
 
 export function autoCheckEnabled(): boolean { return readState().autoCheck !== false; }
 export function setAutoCheck(on: boolean) { const s = readState(); s.autoCheck = on; writeState(s); }
+export function autoInstallEnabled(): boolean { return readState().autoInstall !== false; }
+export function setAutoInstall(on: boolean) { const s = readState(); s.autoInstall = on; writeState(s); }
+
+/**
+ * Claim the automatic install of `version` for this process. True for exactly
+ * one caller per version, so several running apps don't all install it.
+ */
+export function claimAutoInstall(version: string): boolean {
+  const s = readState();
+  if (s.autoTried === version) return false;
+  s.autoTried = version;
+  writeState(s);
+  return true;
+}
 
 /**
  * Check in the background and call `notify` once per new version across all
@@ -231,7 +273,7 @@ function pkexecInstall(kind: InstallKind, file: string): Promise<void> {
 }
 
 /** Download, verify and install the latest version. Returns a message for the user. */
-export async function installUpdate(onProgress?: (p: number) => void): Promise<string> {
+export async function installUpdate(onProgress?: (p: number) => void, opts: { handOff?: boolean } = {}): Promise<string> {
   const kind = await installKind();
   const s = readState();
   const u = info(s, kind);
@@ -239,6 +281,8 @@ export async function installUpdate(onProgress?: (p: number) => void): Promise<s
   const name = assetName(kind, u.latest);
   const url = name ? s.assets?.[name] : undefined;
   if (!name || !url) throw new Error('this kind of install cannot update itself; download the new version from the release page');
+
+  if (kind === 'flatpak') return flatpakUpdate(u.latest, name, url, s.assets!, onProgress, opts.handOff !== false);
 
   const dir = path.join(os.homedir(), '.cache', 'webroost', 'updates');
   ensureDir(dir);
@@ -255,7 +299,9 @@ export async function installUpdate(onProgress?: (p: number) => void): Promise<s
     child.unref();
     return `Installing WebRoost ${u.latest}. It starts again by itself in a moment.`;
   }
-  if (kind === 'appimage') {
+  if (kind === 'manual') {
+    await replaceFolder(file);
+  } else if (kind === 'appimage') {
     const target = process.env.APPIMAGE as string;
     const tmp = target + '.new';
     try {
@@ -270,7 +316,67 @@ export async function installUpdate(onProgress?: (p: number) => void): Promise<s
     await pkexecInstall(kind, file);
   }
   fs.rmSync(file, { force: true });
-  return `WebRoost ${u.latest} is installed. Running apps switch to it when you restart them (Quit from the tray, then open them again).`;
+  return `WebRoost ${u.latest} is installed. Running apps switch to it by themselves when you're not using them.`;
+}
+
+/**
+ * Flatpak: the portal installs the update from the WebRoost repository. If it
+ * can't (repository offline, more permissions needed, no portal), download the
+ * verified .flatpak file and open it in the software center, which offers an
+ * Install / Update button.
+ */
+async function flatpakUpdate(version: string, name: string, url: string, assets: Record<string, string>,
+  onProgress?: (p: number) => void, handOff = true): Promise<string> {
+  let why = '';
+  try {
+    const r = await portalUpdate(onProgress);
+    if (r === 'updated') return `WebRoost ${version} is installed. Running apps switch to it by themselves when you're not using them.`;
+    why = 'the WebRoost repository does not have it yet';
+  } catch (e: any) {
+    why = e?.message ?? String(e);
+  }
+  if (!handOff) throw new Error(`the Flatpak portal could not install it: ${why}`);
+  console.warn(`[webroost] Flatpak portal update not possible (${why}); opening the release file instead`);
+  const dir = path.join(os.homedir(), 'Downloads');
+  ensureDir(dir);
+  const file = path.join(dir, name);
+  await download(url, file + '.part', onProgress);
+  fs.renameSync(file + '.part', file);
+  await verify(file, name, assets);
+  const err = await shell.openPath(file);
+  if (err) throw new Error(`downloaded and verified ${file}, but it could not be opened (${err}). Open it from your Downloads folder to install it.`);
+  throw new UpdateHandedOff(`WebRoost ${version} is open in your software center: click Install (or Update) there to finish. It was downloaded and checked against the release's checksums.`);
+}
+
+/** Not an error: the update was handed to another program (the software center) to finish. */
+export class UpdateHandedOff extends Error {}
+
+/**
+ * tar.gz install: unpack the new version next to this folder, check it, then
+ * swap the folders. Running apps keep the files they have open; they restart
+ * onto the new folder afterwards.
+ */
+async function replaceFolder(archive: string): Promise<void> {
+  const dir = manualDir();
+  if (!dir) throw new Error('this folder is not writable, so WebRoost cannot replace it');
+  const fresh = `${dir}.new`, old = `${dir}.old`;
+  fs.rmSync(fresh, { recursive: true, force: true });
+  fs.mkdirSync(fresh);
+  await new Promise<void>((resolve, reject) => execFile('tar', ['-xzf', archive, '--strip-components=1', '-C', fresh], { timeout: 120_000 },
+    (err, _o, stderr) => (err ? reject(new Error(`could not unpack the update: ${(stderr || err.message).trim()}`)) : resolve())));
+  if (!fs.existsSync(path.join(fresh, path.basename(process.execPath)))) {
+    fs.rmSync(fresh, { recursive: true, force: true });
+    throw new Error('the downloaded archive does not look like WebRoost');
+  }
+  fs.rmSync(old, { recursive: true, force: true });
+  fs.renameSync(dir, old);
+  try {
+    fs.renameSync(fresh, dir);
+  } catch (e: any) {
+    fs.renameSync(old, dir); // put it back
+    throw new Error(`could not move the new version into place: ${e.message}`);
+  }
+  // The old folder stays until next time: running apps may still use its files.
 }
 
 // ---------------------------------------------------------------- guidance
@@ -361,9 +467,9 @@ export async function updateGuide(): Promise<UpdateGuide> {
       if (tracksRepo && online) {
         return {
           kind, label: 'Flatpak',
-          summary: 'Updates arrive automatically through Discover (or GNOME Software).',
+          summary: 'WebRoost updates itself (or click "Install update" when one is available); Discover and GNOME Software show its updates too. The commands below are only needed if that fails.',
           steps: [
-            { text: 'To update right away, run this in a terminal:', command: `flatpak update ${FLATPAK_ID}` },
+            { text: 'Fallback, in a terminal:', command: `flatpak update ${FLATPAK_ID}` },
             ...curlStep(curlCommand(kind, v)).map((x) => ({ ...x, text: 'Or install the release file directly:' })),
           ],
         };
@@ -382,15 +488,15 @@ export async function updateGuide(): Promise<UpdateGuide> {
       return {
         kind, label: 'Flatpak',
         summary: tracksRepo
-          ? 'This Flatpak will update through Discover once the WebRoost Flatpak repository is online. Until then, install new versions with the command below.'
-          : 'This Flatpak was installed from a file that does not receive updates. Install new versions with the command below, or switch to the repository.',
+          ? 'Click "Install update" when one is available: WebRoost downloads and checks the new version and opens it in your software center (Discover) to install. Once the WebRoost Flatpak repository is online it updates fully by itself. The commands below are a fallback.'
+          : 'Click "Install update" when one is available: WebRoost downloads and checks the new version and opens it in your software center to install. The commands below are a fallback.',
         steps,
       };
     }
     case 'appimage':
       return {
         kind, label: 'AppImage', where: process.env.APPIMAGE,
-        summary: 'Click "Install update" when one is available. The AppImage file is replaced in place.',
+        summary: 'WebRoost updates this AppImage by itself (or click "Install update" when one is available). The file is replaced in place.',
         steps: [
           { text: 'Or from a terminal:', command: `"${process.env.APPIMAGE}" --update` },
           ...curlStep(curlCommand(kind, v, { appImage: process.env.APPIMAGE })),
@@ -422,14 +528,16 @@ export async function updateGuide(): Promise<UpdateGuide> {
     case 'nsis':
       return {
         kind, label: 'Windows installer', where: path.dirname(process.execPath),
-        summary: 'Click "Install update" when one is available: WebRoost downloads and checks the installer, closes your apps, installs it and reopens them.',
+        summary: 'Click "Install update" when one is available, or let it install by itself while you\'re away from the computer: WebRoost downloads and checks the installer, closes your apps, installs it and reopens them.',
         steps: [{ text: `Or download the installer for ${what} and run it (Download below saves it to your Downloads folder).`, download: true }],
       };
     case 'manual': {
       const dir = path.dirname(fs.realpathSync(process.execPath));
       return {
         kind, label: 'tar.gz archive', where: dir,
-        summary: 'This copy cannot update itself. Quit all WebRoost apps, then run the command below to unpack the new version over this folder.',
+        summary: manualDir()
+          ? 'WebRoost updates this folder by itself (or click "Install update" when one is available). The command below is a fallback.'
+          : 'This folder is not writable, so WebRoost cannot update it. Quit all WebRoost apps, then run the command below to unpack the new version over it.',
         steps: curlStep(curlCommand(kind, v, { dir })),
       };
     }

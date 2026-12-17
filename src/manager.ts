@@ -13,7 +13,7 @@ import { IconStyle, styleIcon } from './icons';
 import { COLOR_ORDER } from './iconstyle';
 import { applyImport, buildExport, parseExport } from './transfer';
 import { backupNow, readBackupSettings, scheduleBackups, writeBackupSettings } from './backup';
-import { autoCheckEnabled, checkForUpdates, downloadUpdate, installUpdate, setAutoCheck, updateGuide } from './updater';
+import { autoCheckEnabled, autoInstallEnabled, checkForUpdates, downloadUpdate, installUpdate, setAutoCheck, setAutoInstall, UpdateHandedOff, updateGuide } from './updater';
 
 /**
  * Is the app running? Chromium keeps a "SingletonSocket" in the profile; if
@@ -254,6 +254,10 @@ function registerIpc(win: BrowserWindow) {
     // Start the freshly installed version once so running apps restart onto it.
     await spawnSelf(['--restart-all']);
     return msg;
+  }, (e) => {
+    // Flatpak without its repository: the software center finishes the install.
+    if (e instanceof UpdateHandedOff) return e.message;
+    throw e;
   }).finally(() => { if (!win.isDestroyed()) win.setProgressBar(-1); });
   h('update:guide', () => updateGuide());
   h('update:download', () => downloadUpdate((p) => {
@@ -262,6 +266,8 @@ function registerIpc(win: BrowserWindow) {
   h('app:copy', (text: string) => { clipboard.writeText(String(text)); return true; });
   h('update:getAuto', () => autoCheckEnabled());
   h('update:setAuto', (on: boolean) => { setAutoCheck(!!on); return true; });
+  h('update:getAutoInstall', () => autoInstallEnabled());
+  h('update:setAutoInstall', (on: boolean) => { setAutoInstall(!!on); return true; });
   h('backup:get', () => readBackupSettings());
   h('backup:pick', async () => {
     const r = await dialog.showOpenDialog(win, {
@@ -324,7 +330,8 @@ async function reopenAfterUpdate(): Promise<void> {
   for (const id of data.apps) if (!(await isRunning(id))) await spawnSelf(['--app', id, '--hidden']);
 }
 
-export async function runManager(): Promise<void> {
+/** `installNow`: opened from an "update available" notification, so start installing right away. */
+export async function runManager(installNow = false): Promise<void> {
   const ses = session.fromPartition('persist:webroost-manager');
   ses.setUserAgent(cleanUserAgent(ses.getUserAgent()));
   // "Detect headset": we capture the WebHID chooser list and cancel the chooser.
@@ -353,9 +360,13 @@ export async function runManager(): Promise<void> {
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.once('ready-to-show', () => win.show());
-  app.on('second-instance', () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); });
+  app.on('second-instance', (_e, argv) => {
+    if (win.isMinimized()) win.restore();
+    win.show(); win.focus();
+    if (argv.includes('--install-update')) win.webContents.send('update:start');
+  });
   app.on('window-all-closed', () => app.quit());
-  await win.loadFile(assetPath('renderer', 'manager.html'));
+  await win.loadFile(assetPath('renderer', 'manager.html'), installNow ? { query: { install: '1' } } : undefined);
   if (IS_WINDOWS) void reopenAfterUpdate();
   watchForNewVersion(win);
   scheduleBackups((m) => console.log(`[webroost] ${m}`));

@@ -22,7 +22,9 @@ import { isSafeExternal, looksLikeAuth, OriginMatcher } from './origins';
 import { assetPath, IS_WINDOWS, CONFIG_FILE, ensureDir, ICON_DIR, IN_FLATPAK, readVersionMarker, releaseVersion, spawnSelf } from './paths';
 import { MemorySample, StateStore } from './state';
 import { onKdeWayland, syncKwinScript } from './kwin';
-import { backgroundCheck, isNewer, UpdateInfo } from './updater';
+import {
+  autoInstallEnabled, backgroundCheck, claimAutoInstall, installUpdate, isNewer, UpdateInfo, updatesSilently,
+} from './updater';
 
 /** Permissions granted to allowed origins unless the config adds more. */
 const BASE_PERMISSIONS = [
@@ -560,6 +562,7 @@ export class AppRuntime {
       history.push([now0, mb]);
       this.state.update({ memoryMb: mb, memoryAt: now0, memory: sample, memoryHistory: history });
       const limit = Number(this.cfg.memory_limit_mb) || 0;
+      if (this.busy()) this.state.update({ busyAt: Date.now() }); // for the Windows idle-time update
       if (!limit || mb <= limit) return;
       if (this.busy()) { debug(`memory ${mb} MB over ${limit} MB, waiting (in use / audio)`); return; }
       const now = Date.now();
@@ -945,18 +948,66 @@ export class AppRuntime {
 
   /** Check GitHub Releases shortly after start and then every 12 h. */
   private scheduleUpdateChecks() {
-    const check = () => backgroundCheck((u) => {
-      this.update = u;
-      this.refreshMenu();
-      this.notifications.notify(
-        `WebRoost ${u.latest} is available`,
-        u.canInstall ? 'Click to install the update.' : u.kind === 'flatpak'
-          ? 'It will arrive through Discover / flatpak update.' : 'Click to see what is new.',
-        () => this.openManager(),
-      );
-    }).catch(() => { /* offline: try again later */ });
+    const check = () => backgroundCheck((u) => void this.onUpdateFound(u)).catch(() => { /* offline: try again later */ });
     setTimeout(check, 60_000 + Math.random() * 60_000);
     setInterval(check, 12 * 60 * 60 * 1000 + Math.random() * 600_000);
+    // Windows: install a pending update while you're away from the computer.
+    setInterval(() => this.windowsUpdateWhenAway(), 5 * 60_000);
+  }
+
+  /** Version waiting to be installed on Windows at a quiet moment. */
+  private windowsPending: string | null = null;
+
+  /**
+   * A newer WebRoost exists (reported to one running app per version). Flatpak,
+   * AppImage and tar.gz installs update by themselves, and running apps
+   * restart onto it when not in use. Packages that need your password, and
+   * Windows, ask with a notification; Windows also installs on its own once
+   * you've been away for a while.
+   */
+  private async onUpdateFound(u: UpdateInfo) {
+    this.update = u;
+    this.refreshMenu();
+    const auto = autoInstallEnabled() && u.canInstall && !!u.latest;
+    if (auto && updatesSilently(u.kind) && claimAutoInstall(u.latest!)) {
+      try {
+        debug(`installing WebRoost ${u.latest} automatically`);
+        const msg = await installUpdate(undefined, { handOff: false });
+        await spawnSelf(['--restart-all']);
+        this.notifications.notify(`WebRoost ${u.latest} installed`, msg, () => this.openManager());
+        return;
+      } catch (e) {
+        console.warn(`[webroost:${this.cfg.id}] automatic update failed: ${e}`);
+      }
+    }
+    if (auto && u.kind === 'nsis') this.windowsPending = u.latest;
+    this.notifications.notify(
+      `WebRoost ${u.latest} is available`,
+      u.canInstall
+        ? u.kind === 'nsis' && auto ? 'Click to install it now, or it installs by itself next time you step away.' : 'Click to install it now.'
+        : 'Click to see how to update.',
+      () => this.openManager(u.canInstall),
+    );
+  }
+
+  /** Windows: the installer closes every app, so only run it when nobody is using them. */
+  private windowsUpdateWhenAway() {
+    const v = this.windowsPending;
+    if (!v || !IS_WINDOWS || this.quitting) return;
+    if (!isNewer(v, releaseVersion())) { this.windowsPending = null; return; }
+    if (powerMonitor.getSystemIdleTime() < 10 * 60 || this.busy()) return;
+    // No call or media in any app for 10 minutes.
+    let busyElsewhere = false;
+    try {
+      for (const a of loadApps()) {
+        const at = new StateStore(a.id).data.busyAt ?? 0;
+        if (Date.now() - at < 10 * 60_000) busyElsewhere = true;
+      }
+    } catch { return; }
+    if (busyElsewhere || !claimAutoInstall(v)) return;
+    this.windowsPending = null;
+    console.warn(`[webroost:${this.cfg.id}] installing WebRoost ${v} while the computer is idle`);
+    void spawnSelf(['--install-update']);
   }
 
   // ---------------------------------------------------------------- session
@@ -1521,8 +1572,8 @@ export class AppRuntime {
     this.win.webContents.reload();
   }
 
-  private openManager() {
-    void spawnSelf(['--manager']).then((err) => {
+  private openManager(install = false) {
+    void spawnSelf(install ? ['--install-update'] : ['--manager']).then((err) => {
       if (err) this.notifications.notify('WebRoost', `Could not open the manager: ${err}`);
     });
   }

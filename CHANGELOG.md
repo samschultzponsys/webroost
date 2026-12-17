@@ -9,6 +9,24 @@ is in every file name (e.g. `pwa-pop-1.0-x86_64.rpm`).
 
 ## [Unreleased]
 
+## [5.4] - 2026-12-17
+
+### Added
+- **WebRoost updates itself on every platform**, no terminal commands:
+  - **Flatpak** installs updates automatically through Flatpak's update portal
+    from the WebRoost repository. When that isn't possible, clicking the
+    update notification downloads and verifies the new version and opens it
+    in Discover / GNOME Software to install.
+  - **AppImage** and **tar.gz** installs update automatically (tar.gz when its
+    folder is writable).
+  - **rpm / deb / pacman**: clicking the update notification installs it
+    (with your password).
+  - **Windows**: click the notification to install now, or it installs by
+    itself once you've been away for 10 minutes and no app is on a call.
+  - Running apps restart onto the new version when you're not using them.
+  - New setting in the manager's footer: *Install them automatically*.
+- The copy-and-paste commands in *How to update* remain as a fallback.
+
 ## [5.3] - 2026-12-16
 
 ### Added
