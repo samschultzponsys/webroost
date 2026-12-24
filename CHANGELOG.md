@@ -9,6 +9,13 @@ is in every file name (e.g. `pwa-pop-1.0-x86_64.rpm`).
 
 ## [Unreleased]
 
+## [5.6] - 2026-12-24
+
+### Fixed
+- **Installing or downloading an update no longer fails with a 404** when a
+  newer release came out after the last update check. WebRoost now asks
+  GitHub for the current download links right before downloading.
+
 ## [5.5] - 2026-12-24
 
 ### Fixed

@@ -212,6 +212,16 @@ export async function backgroundCheck(notify: (u: UpdateInfo) => void): Promise<
   notify(u);
 }
 
+/**
+ * The update state with download links from GitHub right now. Old releases
+ * are deleted when a new one is published, so links remembered from an
+ * earlier check can point at files that are gone (404).
+ */
+async function freshState(): Promise<UpdateState> {
+  await checkForUpdates(true); // on failure (offline) the remembered links are kept
+  return readState();
+}
+
 async function download(url: string, dest: string, onProgress?: (p: number) => void): Promise<void> {
   const res = await net.fetch(url);
   if (!res.ok || !res.body) throw new Error(`download failed (${res.status})`);
@@ -275,7 +285,7 @@ function pkexecInstall(kind: InstallKind, file: string): Promise<void> {
 /** Download, verify and install the latest version. Returns a message for the user. */
 export async function installUpdate(onProgress?: (p: number) => void, opts: { handOff?: boolean } = {}): Promise<string> {
   const kind = await installKind();
-  const s = readState();
+  const s = await freshState();
   const u = info(s, kind);
   if (!u.available || !u.latest) return 'WebRoost is up to date.';
   const name = assetName(kind, u.latest);
@@ -553,7 +563,7 @@ export async function updateGuide(): Promise<UpdateGuide> {
 /** Download (and verify) this install's package for the latest version into ~/Downloads. */
 export async function downloadUpdate(onProgress?: (p: number) => void): Promise<string> {
   const kind = await installKind();
-  const s = readState();
+  const s = await freshState();
   if (!s.latest || !isNewer(s.latest, releaseVersion())) throw new Error('WebRoost is up to date.');
   const name = kind === 'flatpak' ? `webroost-${s.latest}-x86_64.flatpak`
     : kind === 'manual' ? `webroost-${s.latest}-x64.tar.gz` : assetName(kind, s.latest);
