@@ -372,3 +372,10 @@ test('README shows the current version', () => {
   assert.ok(shown, 'README has no "Current version" line');
   assert.strictEqual(shown[1], release, 'README version is stale: run npm run version:bump instead of editing the version by hand');
 });
+
+test('Windows shortcuts are created, not only replaced', () => {
+  // shell.writeShortcutLink(..., 'replace') fails when the .lnk doesn't exist yet.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'windows.ts'), 'utf8');
+  assert.match(src, /writeShortcutLink\(file, 'create'/);
+  assert.doesNotMatch(src, /writeShortcutLink\([^)]*'replace'/);
+});

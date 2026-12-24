@@ -60,13 +60,16 @@ function writeShortcut(file: string, app2: AppConfig, iconPng: string, extraArgs
     fs.writeFileSync(icon, pngToIco(fs.readFileSync(iconPng)));
   } catch { icon = undefined; }
   ensureDir(path.dirname(file));
-  shell.writeShortcutLink(file, 'replace', {
+  // 'create' writes a new shortcut (or overwrites one). 'replace' only
+  // overwrites an existing shortcut, so it silently failed for new ones.
+  const ok = shell.writeShortcutLink(file, 'create', {
     target,
     args: winArgs([...pre, '--app', app2.id, ...extraArgs]),
     description: `${app2.name} — runs in the tray with WebRoost`,
     appUserModelId: appUserModelId(app2.id),
     ...(icon ? { icon, iconIndex: 0 } : {}),
   });
+  if (!ok) throw new Error(`Windows refused to create the shortcut ${file}`);
 }
 
 export function winIsInstalled(id: string) {

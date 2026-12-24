@@ -9,6 +9,15 @@ is in every file name (e.g. `pwa-pop-1.0-x86_64.rpm`).
 
 ## [Unreleased]
 
+## [5.5] - 2026-12-24
+
+### Fixed
+- **Windows: *Add to menu* now adds the app to the Start menu**, so it shows
+  up in Start search. The shortcut was never written (and the failure was
+  silent), which also stopped *Start at login* and app notifications from
+  working on Windows. Apps you already added get their shortcut the next
+  time they start; failures are now reported instead of ignored.
+
 ## [5.4] - 2026-12-17
 
 ### Added
