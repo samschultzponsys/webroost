@@ -9,6 +9,14 @@ is in every file name (e.g. `pwa-pop-1.0-x86_64.rpm`).
 
 ## [Unreleased]
 
+## [5.8] - 2026-12-24
+
+### Fixed
+- **Windows: apps you add to the menu no longer disappear from Start.** The
+  installer's WebRoost shortcut had no app identity of its own, so Windows
+  could merge it with an app's shortcut and show only "WebRoost". WebRoost
+  now gives that shortcut its own identity whenever it starts.
+
 ## [5.7] - 2026-12-24
 
 ### Fixed

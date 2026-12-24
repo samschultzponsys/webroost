@@ -387,3 +387,10 @@ test('Windows autostart uses the Run key, not a Startup shortcut with the same a
   assert.doesNotMatch(fn, /writeShortcut\(/);
   assert.match(src, /app\.getPath\('appData'\)/);
 });
+
+test('Windows: the installer shortcut is given the manager identity', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'windows.ts'), 'utf8');
+  assert.match(src, /writeShortcutLink\(f, 'update', \{ \.\.\.l, appUserModelId: MANAGER_AUMID \}\)/);
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.ts'), 'utf8');
+  assert.ok((main.match(/winFixManagerShortcut\(\)/g) || []).length >= 2);
+});

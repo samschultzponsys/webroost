@@ -15,7 +15,7 @@ import { autostartFile, desktopFile, desktopId, installApp, isInstalled, migrate
 import { StateStore } from './state';
 import { onKdeWayland } from './kwin';
 import { setDefaultCallHandler } from './calls';
-import { appUserModelId, winMigrateAutostart, winSetSchemes } from './windows';
+import { MANAGER_AUMID, appUserModelId, winFixManagerShortcut, winMigrateAutostart, winSetSchemes } from './windows';
 import { CONFIG_FILE, ensureDir, IS_WINDOWS, migrateLegacyConfig, PROFILE_DIR, releaseVersion, writeVersionMarker } from './paths';
 
 const HELP = `WebRoost (webroost) — run web apps as tray-resident desktop apps
@@ -217,6 +217,7 @@ function main() {
         else if (cfg.handle_schemes?.length) winSetSchemes(cfg, cfg.handle_schemes);
       } catch (e) { console.warn('[webroost] could not create the Start menu shortcut', e); }
       try { winMigrateAutostart(cfg); } catch (e) { console.warn('[webroost] could not move the startup entry', e); }
+      try { for (const f of winFixManagerShortcut()) console.log(`[webroost] gave ${f} its own app identity`); } catch { /* best effort */ }
     } else if (cfg.handle_schemes?.length && isInstalled(cfg.id).menu) {
       // The phone app keeps the tel:/callto:/sip: default (something else may
       // have taken it, or an older version couldn't write it inside Flatpak).
@@ -242,7 +243,10 @@ function main() {
   process.env.CHROME_DESKTOP = process.env.FLATPAK_ID ? `${process.env.FLATPAK_ID}.desktop` : 'webroost.desktop';
   app.commandLine.appendSwitch('class', 'webroost');
   // Windows: same identity as the installer's Start menu shortcut.
-  if (IS_WINDOWS) app.setAppUserModelId('io.github.samschultzponsys.WebRoost');
+  if (IS_WINDOWS) {
+    app.setAppUserModelId(MANAGER_AUMID);
+    try { winFixManagerShortcut(); } catch { /* best effort */ }
+  }
   if (!app.requestSingleInstanceLock()) { app.exit(0); return; }
   try { migrateDesktopEntries(loadApps()); } catch { /* best effort */ }
   writeVersionMarker();

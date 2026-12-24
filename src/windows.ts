@@ -105,6 +105,31 @@ export function winSetAutostart(app2: AppConfig, _iconPng: string, enabled: bool
   return enabled ? `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\${it.name}` : null;
 }
 
+export const MANAGER_AUMID = 'io.github.samschultzponsys.WebRoost';
+
+/**
+ * Give the installer's "WebRoost" Start menu shortcut its own app identity.
+ * Without one, Windows can file it under an app's identity (it learns it from
+ * the running webroost.exe), and Start then shows one "WebRoost" entry in
+ * place of that app's shortcut, which disappears from Start and search.
+ */
+export function winFixManagerShortcut(): string[] {
+  const fixed: string[] = [];
+  const exe = path.resolve(process.execPath).toLowerCase();
+  let names: string[] = [];
+  try { names = fs.readdirSync(programs()).filter((n) => n.toLowerCase().endsWith('.lnk')); } catch { return fixed; }
+  for (const n of names) {
+    const f = path.join(programs(), n);
+    try {
+      const l = shell.readShortcutLink(f);
+      if (path.resolve(l.target || '').toLowerCase() !== exe || /(^|\s)--app(\s|$)/.test(l.args || '')) continue;
+      if (l.appUserModelId === MANAGER_AUMID) continue;
+      if (shell.writeShortcutLink(f, 'update', { ...l, appUserModelId: MANAGER_AUMID })) fixed.push(f);
+    } catch { /* not ours or unreadable */ }
+  }
+  return fixed;
+}
+
 /** Move an older Startup-folder shortcut to the Run key (it could hide the app from Start). */
 export function winMigrateAutostart(app2: AppConfig): void {
   if (shortcutsFor(startupFolder(), app2.id).length) winSetAutostart(app2, '', true);
