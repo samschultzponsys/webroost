@@ -9,6 +9,17 @@ is in every file name (e.g. `pwa-pop-1.0-x86_64.rpm`).
 
 ## [Unreleased]
 
+## [5.7] - 2026-12-24
+
+### Fixed
+- **Windows: apps added to the menu show up in Start and Start search.**
+  *Start at login* used a second shortcut in the Startup folder with the same
+  app identity, which can make Windows hide the app from Start. Autostart now
+  uses the standard per-user startup entry (shown in Task Manager →
+  Startup apps), and old Startup shortcuts are moved over automatically.
+- Start menu shortcuts go in the real Start menu folder even when the
+  Windows profile is redirected.
+
 ## [5.6] - 2026-12-24
 
 ### Fixed

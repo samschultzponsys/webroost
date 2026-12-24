@@ -5,7 +5,9 @@
  *    carrying its own AppUserModelID. Windows uses that ID for the app's own
  *    taskbar button and icon, and only shows its notifications (toasts) with
  *    a matching shortcut in the Start menu.
- *  - Autostart is a shortcut in the Startup folder (with --hidden).
+ *  - Autostart is a per-app value under HKCU\...\Run (with --hidden). Older
+ *    versions used a Startup-folder shortcut with the same AppUserModelID,
+ *    which can make Windows hide the app from Start; those are removed.
  *  - tel:/callto:/sip: are registered for the phone app under HKCU\Software\Classes.
  */
 import * as fs from 'fs';
@@ -16,7 +18,10 @@ import { ensureDir, launcherCommand } from './paths';
 
 export const appUserModelId = (id: string) => `io.github.samschultzponsys.WebRoost.${id}`;
 
-const programs = () => path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+// The real Roaming folder (Known Folder), not %APPDATA%, which can differ
+// when the profile is redirected.
+const roaming = () => { try { return app.getPath('appData'); } catch { return process.env.APPDATA || ''; } };
+const programs = () => path.join(roaming(), 'Microsoft', 'Windows', 'Start Menu', 'Programs');
 export const appsFolder = () => path.join(programs(), 'WebRoost apps');
 export const startupFolder = () => path.join(programs(), 'Startup');
 
@@ -70,18 +75,39 @@ function writeShortcut(file: string, app2: AppConfig, iconPng: string, extraArgs
     ...(icon ? { icon, iconIndex: 0 } : {}),
   });
   if (!ok) throw new Error(`Windows refused to create the shortcut ${file}`);
+  console.log(`[webroost] Start menu shortcut: ${file}`);
+}
+
+/** Registry value name of an app's login item. */
+const runName = (id: string) => `WebRoost ${id}`;
+function loginItem(app2: { id: string }) {
+  const [target, ...pre] = launcherCommand();
+  return { path: target, args: [...pre, '--app', app2.id, '--hidden'], name: runName(app2.id) };
+}
+
+function autostartOn(id: string): boolean {
+  try {
+    const it = loginItem({ id });
+    return app.getLoginItemSettings({ path: it.path, args: it.args }).launchItems
+      .some((l) => l.name === it.name && l.enabled !== false);
+  } catch { return false; }
 }
 
 export function winIsInstalled(id: string) {
-  return { menu: shortcutsFor(appsFolder(), id).length > 0, autostart: shortcutsFor(startupFolder(), id).length > 0 };
+  return { menu: shortcutsFor(appsFolder(), id).length > 0, autostart: autostartOn(id) || shortcutsFor(startupFolder(), id).length > 0 };
 }
 
-export function winSetAutostart(app2: AppConfig, iconPng: string, enabled: boolean): string | null {
+export function winSetAutostart(app2: AppConfig, _iconPng: string, enabled: boolean): string | null {
   for (const f of shortcutsFor(startupFolder(), app2.id)) fs.rmSync(f, { force: true });
-  if (!enabled) return null;
-  const file = path.join(startupFolder(), `${safeFileName(app2.name)} (WebRoost).lnk`);
-  writeShortcut(file, app2, iconPng, ['--hidden']);
-  return file;
+  const it = loginItem(app2);
+  app.setLoginItemSettings({ openAtLogin: enabled, enabled, path: it.path, args: it.args, name: it.name });
+  if (enabled && !autostartOn(app2.id)) console.warn(`[webroost] could not confirm the startup entry ${it.name}`);
+  return enabled ? `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\${it.name}` : null;
+}
+
+/** Move an older Startup-folder shortcut to the Run key (it could hide the app from Start). */
+export function winMigrateAutostart(app2: AppConfig): void {
+  if (shortcutsFor(startupFolder(), app2.id).length) winSetAutostart(app2, '', true);
 }
 
 /** Register (or with an empty list, unregister) this app for tel:/callto:/sip: links. */
@@ -105,6 +131,10 @@ export function winInstallApp(app2: AppConfig, iconPng: string, autostart: boole
 export function winUninstallApp(id: string): string[] {
   const removed = [...shortcutsFor(appsFolder(), id), ...shortcutsFor(startupFolder(), id)];
   for (const f of removed) fs.rmSync(f, { force: true });
+  try {
+    const it = loginItem({ id });
+    if (autostartOn(id)) { app.setLoginItemSettings({ openAtLogin: false, path: it.path, args: it.args, name: it.name }); removed.push(`HKCU Run\\${it.name}`); }
+  } catch { /* ignore */ }
   try { winSetSchemes({ id, name: id, url: '' } as AppConfig, []); } catch { /* ignore */ }
   return removed;
 }

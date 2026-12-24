@@ -379,3 +379,11 @@ test('Windows shortcuts are created, not only replaced', () => {
   assert.match(src, /writeShortcutLink\(file, 'create'/);
   assert.doesNotMatch(src, /writeShortcutLink\([^)]*'replace'/);
 });
+
+test('Windows autostart uses the Run key, not a Startup shortcut with the same app ID', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'windows.ts'), 'utf8');
+  const fn = src.slice(src.indexOf('export function winSetAutostart'), src.indexOf('export function winMigrateAutostart'));
+  assert.match(fn, /setLoginItemSettings/);
+  assert.doesNotMatch(fn, /writeShortcut\(/);
+  assert.match(src, /app\.getPath\('appData'\)/);
+});

@@ -15,7 +15,7 @@ import { autostartFile, desktopFile, desktopId, installApp, isInstalled, migrate
 import { StateStore } from './state';
 import { onKdeWayland } from './kwin';
 import { setDefaultCallHandler } from './calls';
-import { appUserModelId, winSetSchemes } from './windows';
+import { appUserModelId, winMigrateAutostart, winSetSchemes } from './windows';
 import { CONFIG_FILE, ensureDir, IS_WINDOWS, migrateLegacyConfig, PROFILE_DIR, releaseVersion, writeVersionMarker } from './paths';
 
 const HELP = `WebRoost (webroost) — run web apps as tray-resident desktop apps
@@ -216,6 +216,7 @@ function main() {
         if (!isInstalled(cfg.id).menu) installApp(cfg);
         else if (cfg.handle_schemes?.length) winSetSchemes(cfg, cfg.handle_schemes);
       } catch (e) { console.warn('[webroost] could not create the Start menu shortcut', e); }
+      try { winMigrateAutostart(cfg); } catch (e) { console.warn('[webroost] could not move the startup entry', e); }
     } else if (cfg.handle_schemes?.length && isInstalled(cfg.id).menu) {
       // The phone app keeps the tel:/callto:/sip: default (something else may
       // have taken it, or an older version couldn't write it inside Flatpak).
