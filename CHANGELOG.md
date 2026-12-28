@@ -9,6 +9,8 @@ is in every file name (e.g. `pwa-pop-1.0-x86_64.rpm`).
 
 ## [Unreleased]
 
+## [6.0-beta.1] - 2026-12-28
+
 ### Added
 - **Game overlay** (beta, off until you turn it on under *Overlay…* in the
   manager): one shortcut, Ctrl+Alt+Space by default, brings up all your
