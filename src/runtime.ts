@@ -10,6 +10,7 @@ import { HidFilter, ResolvedApp, getApp, loadApps, upsertApp } from './config';
 import { CallAction, callButtonScript, dialScript, findCallLink, isIncomingCall, numberFromLink, selectorScript } from './calls';
 import { CallPopup } from './callpopup';
 import { FindBar } from './findbar';
+import { Overlay } from './overlay';
 import { inQuietHours } from './quiet';
 import { isSignInPage, SIGNIN_PROBE } from './signin';
 import { scheduleBackups } from './backup';
@@ -257,6 +258,7 @@ export class AppRuntime {
     this.watchUnreadInPage();
     this.applyColorScheme();
     this.registerHotkey();
+    this.startOverlay();
     this.watchSignIn();
     scheduleBackups((m) => debug(m));
     app.on('will-quit', () => globalShortcut.unregisterAll());
@@ -295,6 +297,25 @@ export class AppRuntime {
       const link = this.pendingCall;
       this.pendingCall = null;
       this.win.webContents.once('did-finish-load', () => setTimeout(() => void this.dial(link), 1500));
+    }
+  }
+
+  private startOverlay() {
+    try {
+      this.overlay = new Overlay({
+        id: this.cfg.id,
+        name: () => this.cfg.name,
+        win: () => this.win,
+        icon: () => this.baseIcon,
+        status: () => ({ unread: this.unread, call: !!this.callKey, signedOut: !!this.signInSince }),
+        showAll: () => this.showAll(),
+        hideAll: () => this.hideAll(),
+        notify: (title, body) => this.notifications.notify(title, body),
+      });
+      this.overlay.start();
+    } catch (e) {
+      console.warn('[webroost] game overlay unavailable', e);
+      this.overlay = null;
     }
   }
 
@@ -366,6 +387,8 @@ export class AppRuntime {
   private callPopup: CallPopup;
   /** The site notification of the call that is ringing now. */
   private callKey: string | null = null;
+  /** Game overlay (off unless turned on in the manager). */
+  private overlay: Overlay | null = null;
 
   private onSiteNotification(o: NotifyOptions, key: string) {
     if (!this.cfg.call_popup) return;
@@ -1153,6 +1176,8 @@ export class AppRuntime {
 
     const saveBounds = () => {
       if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+      // The game overlay enlarges the window for a while: don't keep that size.
+      if (this.overlay?.active) return;
       this.state.update({ bounds: win.getNormalBounds(), maximized: win.isMaximized() });
     };
     win.on('resize', saveBounds);

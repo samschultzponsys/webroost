@@ -29,6 +29,7 @@ Usage:
   webroost --add <url> [--id <id>] [--name <name>] [--autostart] [--start-hidden]
                                   Add an app to apps.yaml
   webroost --restart-all           Ask running apps to restart (after an update)
+  webroost --overlay               Show or hide the game overlay (when it's turned on)
   webroost --check-update          Check GitHub for a newer WebRoost
   webroost --update                Download, verify and install it (AppImage, rpm, deb, pacman)
   webroost --version | --help
@@ -159,6 +160,12 @@ function main() {
     writeVersionMarker(true);
     out(`Asked running WebRoost apps to restart onto ${releaseVersion()}. They restart when you're not on a call or typing in them.`);
     app.exit(0);
+    return;
+  }
+  if (flag('--overlay')) {
+    // Asks the running overlay host; starts nothing.
+    import('./overlay-ipc').then(({ request }) => request('overlay', { cmd: 'toggle' }, 5000))
+      .then(() => app.exit(0), () => fail('the game overlay is not running: turn it on in the manager (Overlay…) with at least one app open'));
     return;
   }
   if (flag('--update') || flag('--check-update')) {

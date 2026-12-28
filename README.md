@@ -57,6 +57,7 @@ on Wayland** and working on any desktop with a system tray.
 | **Signed-out alerts** | When single sign-on expires and an app ends up on a sign-in page, you get "ConnectWise needs you to sign in again" instead of silently missing mail and calls. |
 | **Incoming calls** | An always-on-top popup with the caller and **Answer** / **Decline**, and the softphone window comes up. Headset buttons keep working. |
 | **Global shortcuts** | Show or hide an app from anywhere, e.g. Ctrl+Alt+O for Outlook (works on KDE Wayland through the desktop's shortcuts portal). |
+| **Game overlay** *(beta)* | One shortcut (Ctrl+Alt+Space) brings up all your running apps over a game without minimizing it: a grid with live previews, then the app you pick full size with tabs for the others. The shortcut again goes back to the game. Off until you turn it on. |
 | **Find in page** | Ctrl+F, like in a browser. |
 | **Your own look** | Per app: force light or dark pages, and add your own CSS to hide banners or tidy up a site. |
 | **Own login per app** | Separate browser profiles. Session cookies are kept for 14 days, so SSO logins survive restarts. |
@@ -258,6 +259,32 @@ If a button isn't found (you get a notification saying so), right-click it
 while a call rings and choose **Incoming calls → Answer button** (or
 **Decline button**); it is remembered from then on.
 
+## Game overlay
+
+*Beta: available with **Get beta versions** ticked.* Turn it on in the
+manager under **Overlay…** and pick a shortcut (default **Ctrl+Alt+Space**).
+
+1. In a game (or anywhere), press the shortcut: a grid of your apps appears on
+   top, each with a live preview, its unread count, and a **Call** or
+   **Signed out** badge when that applies.
+2. Click an app or press its number: the app you already have running comes up
+   large and on top, with a tab strip at the bottom to switch to the others,
+   go back to **All apps**, or **Back** to the game.
+3. The shortcut again (or **Back**, or Esc in the grid) puts every window back
+   the way it was (in the tray, or where it was) and the game has the
+   keyboard and mouse again.
+
+It uses the apps that are already running, with their logins and whatever you
+had open; nothing starts twice. An app that isn't running shows dimmed in the
+grid and starts only if you pick it. `webroost --overlay` does the same as the
+shortcut, e.g. for a desktop shortcut of your own.
+
+**Games:** works over games in **borderless** or **windowed** mode. A game in
+exclusive full-screen mode minimizes when any window comes up; drawing inside
+the game itself would mean injecting into it, which anti-cheat systems flag,
+so WebRoost doesn't. Pick a shortcut your games and launchers don't use
+(Steam uses Shift+Tab, Ubisoft Connect Shift+F2, the Xbox Game Bar Win+G).
+
 ## Moving to another computer
 
 **Export…** in the manager saves every app, with its settings and icon, to one
@@ -442,6 +469,7 @@ webroost --install <id>           Add the app's menu entry (and autostart entry 
 webroost --uninstall <id>         Remove both entries
 webroost --list                   Show configured apps and what is installed
 webroost --restart-all            Restart running apps (they wait until you're not on a call)
+webroost --overlay                Show or hide the game overlay (when it's turned on)
 webroost --check-update           Check for a newer WebRoost and print how to update
 webroost --update                 Download, verify and install it
 webroost --version

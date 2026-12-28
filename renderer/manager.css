@@ -30,7 +30,8 @@ body {
 .muted { color: var(--muted); font-weight: normal; }
 code { font-family: ui-monospace, "JetBrains Mono", monospace; font-size: 12px; background: var(--bg); padding: 1px 4px; border-radius: 4px; }
 
-.top { display: flex; align-items: center; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
+.top button { white-space: nowrap; }
 .logo { width: 40px; height: 40px; }
 .brand h1 { font-size: 18px; margin: 0; }
 .brand p { margin: 0; color: var(--muted); font-size: 12px; }
@@ -172,5 +173,11 @@ dialog#memory { width: min(760px, 96vw); }
 
 label.check.sub { margin-left: 26px; font-size: 13px; }
 label.inline input#b-dir { flex: 1; min-width: 180px; width: auto; }
-label.inline input#f-hotkey { width: 190px; }
+label.inline input#f-hotkey, label.inline input#o-hotkey { width: 190px; }
 label.inline input[type=time] { width: auto; }
+/* Keep the header on one row in the default window size. */
+@media (max-width: 1100px) {
+  .top { gap: 8px; padding: 14px 18px; }
+  .top .brand p { display: none; }
+  .top button { padding-left: 11px; padding-right: 11px; }
+}

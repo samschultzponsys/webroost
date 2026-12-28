@@ -9,6 +9,15 @@ is in every file name (e.g. `pwa-pop-1.0-x86_64.rpm`).
 
 ## [Unreleased]
 
+### Added
+- **Game overlay** (beta, off until you turn it on under *Overlay…* in the
+  manager): one shortcut, Ctrl+Alt+Space by default, brings up all your
+  running apps over a game without minimizing it. A grid shows each app with
+  a live preview and its unread count; pick one and that same running app
+  comes up large and on top, with tabs to switch to the others. The shortcut
+  again puts everything back and returns to the game. Works over borderless
+  and windowed games. Also `webroost --overlay`.
+
 ## [5.9] - 2026-12-28
 
 ### Added

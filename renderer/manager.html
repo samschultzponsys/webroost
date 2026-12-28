@@ -15,6 +15,7 @@
     </div>
     <div class="spacer"></div>
     <button id="btn-memory" class="ghost" title="Memory use per app">Memory</button>
+    <button id="btn-overlay" class="ghost" title="Bring up your apps over a game with one shortcut">Overlay…</button>
     <button id="btn-backup" class="ghost" title="Daily automatic backups of your apps and settings">Backups…</button>
     <button id="btn-import" class="ghost" title="Add apps from a WebRoost export file">Import…</button>
     <button id="btn-export" class="ghost" title="Save all apps and their icons to one file, to set up another computer">Export…</button>
@@ -84,6 +85,24 @@
       <p id="mem-idle" class="hint"></p>
       <p class="hint">Measured about once a minute by each running app. Shared memory is split fairly between the processes that use it (PSS), so the numbers add up. The graph shows the last 6 hours.</p>
       <div class="actions"><button type="submit" class="primary">Close</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="overlay">
+    <form method="dialog" class="guide">
+      <h2>Game overlay</h2>
+      <p>One shortcut brings up all your running apps over whatever is on screen, a game included, without minimizing it. Pick an app to use it full size with tabs for the others; the shortcut again takes you back.</p>
+      <label class="check"><input type="checkbox" id="o-enabled"> <span>Turn on the game overlay</span></label>
+      <label class="inline">Shortcut
+        <input id="o-hotkey" type="text" readonly placeholder="Ctrl+Alt+Space" title="Click, then press the keys">
+        <button type="button" id="btn-o-default" class="link">Use Ctrl+Alt+Space</button>
+      </label>
+      <p class="hint">Works over games in <strong>borderless</strong> or <strong>windowed</strong> mode. A game in exclusive full-screen mode minimizes when the overlay comes up. Avoid shortcuts your game, Steam (Shift+Tab), Ubisoft Connect (Shift+F2), Discord or the Xbox Game Bar (Win+G) already use.</p>
+      <p id="o-status" class="hint"></p>
+      <div class="actions">
+        <button type="button" id="btn-o-test" class="ghost">Try it now</button>
+        <button type="submit" class="primary">Close</button>
+      </div>
     </form>
   </dialog>
 

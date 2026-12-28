@@ -556,6 +556,7 @@ async function save(ev) {
   const hotkey = $('#f-hotkey').value.trim();
   const clash = hotkey && apps.find((a) => a.config.hotkey === hotkey && a.config.id !== (editing?.id ?? id));
   if (clash) { setError(`${hotkey} already opens ${clash.config.name}. Pick a different shortcut.`); return; }
+  if (hotkey && overlaySettings.enabled && hotkey === (overlaySettings.hotkey || 'Ctrl+Alt+Space')) { setError(`${hotkey} is the game overlay's shortcut. Pick a different one.`); return; }
   const text = (key, v) => { if (v) cfg[key] = v; else delete cfg[key]; };
   text('hotkey', hotkey);
   const qFrom = $('#f-quiet-from').value, qTo = $('#f-quiet-to').value;
@@ -609,7 +610,7 @@ function acceleratorKey(e) {
   return null;
 }
 
-$('#f-hotkey').addEventListener('keydown', (e) => {
+function captureHotkey(e) {
   if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) return; // leave the field
   e.preventDefault();
   const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean);
@@ -618,8 +619,47 @@ $('#f-hotkey').addEventListener('keydown', (e) => {
   if (!key) return; // still holding modifiers
   if (!mods.length || (mods.length === 1 && mods[0] === 'Shift')) { toast('Use Ctrl, Alt or Super with the key, e.g. Ctrl+Alt+O'); return; }
   e.target.value = [...mods, key].join('+');
-});
+  return true;
+}
+$('#f-hotkey').addEventListener('keydown', captureHotkey);
 $('#btn-hotkey-clear').addEventListener('click', () => { $('#f-hotkey').value = ''; });
+
+// ----------------------------------------------------------- game overlay
+let overlaySettings = {};
+api.overlayGet().then((s) => { overlaySettings = s || {}; }).catch(() => {});
+async function showOverlay() {
+  overlaySettings = await api.overlayGet();
+  $('#o-enabled').checked = !!overlaySettings.enabled;
+  $('#o-hotkey').value = overlaySettings.hotkey || 'Ctrl+Alt+Space';
+  await overlayStatus();
+  const d = $('#overlay');
+  if (!d.open) d.showModal();
+}
+async function overlayStatus() {
+  const s = await api.overlayStatus();
+  $('#o-status').textContent = !overlaySettings.enabled ? 'Off. Nothing extra runs while it is off.'
+    : s.running ? `On: ${$('#o-hotkey').value} shows your apps. Running apps pick up changes within a few seconds.`
+      : 'On. It starts as soon as one of your apps is open.';
+  $('#btn-o-test').disabled = !overlaySettings.enabled;
+}
+async function saveOverlay(patch) {
+  const next = { ...overlaySettings, ...patch };
+  if (next.hotkey) {
+    const clash = apps.find((a) => a.config.hotkey === next.hotkey);
+    if (clash) { toast(`${next.hotkey} already opens ${clash.config.name}. Pick a different shortcut.`); $('#o-hotkey').value = overlaySettings.hotkey || 'Ctrl+Alt+Space'; return; }
+  }
+  overlaySettings = await api.overlaySet(next);
+  await overlayStatus();
+}
+$('#btn-overlay').addEventListener('click', () => guard(showOverlay));
+$('#o-enabled').addEventListener('change', (e) => guard(() => saveOverlay({ enabled: e.target.checked })));
+$('#o-hotkey').addEventListener('keydown', (e) => { if (captureHotkey(e) && e.target.value) guard(() => saveOverlay({ hotkey: e.target.value })); });
+$('#btn-o-default').addEventListener('click', () => guard(async () => { $('#o-hotkey').value = 'Ctrl+Alt+Space'; await saveOverlay({ hotkey: 'Ctrl+Alt+Space' }); }));
+$('#btn-o-test').addEventListener('click', () => guard(async () => {
+  const r = await api.overlayTest();
+  if (!r.ok) toast(r.error);
+  else setTimeout(() => api.overlayTest().catch(() => {}), 6000); // shown for 6 seconds
+}));
 
 // ---------------------------------------------------------------- backups
 async function showBackup() {

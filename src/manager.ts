@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as net from 'net';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, session, shell } from 'electron';
-import { AppConfig, ID_RE, loadApps, removeApp, resolveApp, upsertApp } from './config';
+import { AppConfig, ID_RE, isAccelerator, loadApps, removeApp, resolveApp, upsertApp } from './config';
 import { installApp, installManagerEntry, isInstalled, setAutostart, uninstallApp } from './desktop';
 import { CONFIG_FILE, ensureDir, ICON_DIR, PROFILE_DIR, assetPath, IN_FLATPAK, readVersionMarker, releaseVersion, spawnSelf, MIGRATION_NOTE, IS_WINDOWS, STATE_DIR } from './paths';
 import { isNewer } from './updater';
@@ -13,6 +13,7 @@ import { IconStyle, styleIcon } from './icons';
 import { COLOR_ORDER } from './iconstyle';
 import { applyImport, buildExport, parseExport } from './transfer';
 import { backupNow, readBackupSettings, scheduleBackups, writeBackupSettings } from './backup';
+import { readOverlaySettings, request, writeOverlaySettings } from './overlay-ipc';
 import { autoCheckEnabled, autoInstallEnabled, betaEnabled, setBeta, checkForUpdates, downloadUpdate, installUpdate, setAutoCheck, setAutoInstall, UpdateHandedOff, updateGuide } from './updater';
 
 /**
@@ -270,6 +271,22 @@ function registerIpc(win: BrowserWindow) {
   h('update:setAutoInstall', (on: boolean) => { setAutoInstall(!!on); return true; });
   h('update:getBeta', () => betaEnabled());
   h('update:setBeta', async (on: boolean) => { setBeta(!!on); return checkForUpdates(true); });
+  h('overlay:get', () => readOverlaySettings());
+  h('overlay:set', (s: { enabled?: boolean; hotkey?: string }) => {
+    const hotkey = String(s?.hotkey ?? '').trim();
+    if (hotkey && !isAccelerator(hotkey)) throw new Error(`"${hotkey}" is not a valid shortcut`);
+    const next = { ...readOverlaySettings(), enabled: !!s?.enabled, ...(hotkey ? { hotkey } : {}) };
+    writeOverlaySettings(next);
+    return next;
+  });
+  h('overlay:status', async () => ({ running: await request('overlay', { cmd: 'ping' }, 800).then(() => true, () => false) }));
+  h('overlay:test', async () => {
+    // Give running apps a moment to notice a setting that was just changed.
+    for (let i = 0; i < 8; i++) {
+      try { return { ok: true, ...(await request('overlay', { cmd: 'toggle' }, 5000)) }; } catch { await new Promise((r) => setTimeout(r, 750)); }
+    }
+    return { ok: false, error: 'The overlay is not running yet: open one of your apps, then try again.' };
+  });
   h('backup:get', () => readBackupSettings());
   h('backup:pick', async () => {
     const r = await dialog.showOpenDialog(win, {

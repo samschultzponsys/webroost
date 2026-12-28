@@ -106,3 +106,15 @@ Install the previous release first, then publish (or wait for) a newer one. Use 
 - [ ] **rpm / deb / pacman:** clicking the notification opens the manager, asks for the password once, and updates the package.
 - [ ] **Windows:** clicking the notification installs and reopens the apps. Leaving the PC idle for 10+ minutes (no call) installs it by itself.
 - [ ] Untick *Install them automatically*: the next update only notifies.
+
+## 13. Game overlay (beta)
+Tick *Get beta versions*, update, then *Overlay…* → *Turn on the game overlay*. Have two or three apps running (in the tray is fine).
+- [ ] *Try it now* in the dialog shows the grid for a few seconds: every app has a tile; running ones show a preview, unread counts and badges; others are dimmed.
+- [ ] **Over a game (borderless/windowed):** press Ctrl+Alt+Space in game: the grid appears on top and the game isn't minimized. Esc (or the shortcut) returns to the game with keyboard and mouse working in it.
+- [ ] Pick an app: the same window you had running (same login, same open email) comes up large and on top with tabs at the bottom. Typing goes to the app straight away (no extra click needed).
+- [ ] Click another tab: that app comes up and the first one goes back to the tray. *All apps* shows the grid again.
+- [ ] *Back* (or the shortcut) puts everything back: apps that were in the tray are hidden again, an app that was open is back at its size and position, and the game has focus.
+- [ ] Pick a dimmed (not running) app: it starts and comes up.
+- [ ] Quit the app that started first: within ~10 s the shortcut still works (another app takes over).
+- [ ] KDE: the first time, Plasma asks to allow the shortcut. Windows: the shortcut works while the game has focus.
+- [ ] Turn the overlay off: the shortcut does nothing within a few seconds, and nothing else about the apps changed.

@@ -430,3 +430,46 @@ test('version bumps: release, beta, next beta, final', () => {
   bump(); assert.strictEqual(ver(), '6.1');
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+test('overlay messages: request/reply, one host at a time, leftover sockets replaced', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-sock-'));
+  const old = process.env.XDG_RUNTIME_DIR;
+  process.env.XDG_RUNTIME_DIR = tmp;
+  try {
+    const ipc = require('../dist/overlay-ipc');
+    assert.strictEqual(ipc.socketPath('app-outlook'), path.join(tmp, 'webroost', 'app-outlook.sock'));
+    const a = await ipc.serve('overlay', (m) => (m.cmd === 'ping' ? { ok: true, who: 'a' } : { echo: m.x }), true);
+    assert.ok(a, 'first host listens');
+    assert.deepStrictEqual(await ipc.request('overlay', { cmd: 'echo', x: 42 }), { echo: 42 });
+    assert.strictEqual(await ipc.serve('overlay', () => ({}), true), null, 'a second host gives way to a live one');
+    await assert.rejects(ipc.request('nobody', { cmd: 'ping' }, 300));
+    const failing = await ipc.serve('app-x', () => { throw new Error('boom'); });
+    await assert.rejects(ipc.request('app-x', { cmd: 'info' }), /boom/);
+    ipc.unserve(failing, 'app-x');
+    ipc.unserve(a, 'overlay');
+    assert.ok(!fs.existsSync(ipc.socketPath('overlay')), 'socket removed on stop');
+    // A crashed host leaves its socket file behind: the next one takes over.
+    fs.writeFileSync(ipc.socketPath('overlay'), '');
+    const b = await ipc.serve('overlay', () => ({ who: 'b' }), true);
+    assert.ok(b);
+    assert.deepStrictEqual(await ipc.request('overlay', { cmd: 'x' }), { who: 'b' });
+    ipc.unserve(b, 'overlay');
+    // Settings: off by default, Ctrl+Alt+Space unless changed.
+    assert.strictEqual(ipc.overlayHotkey({}), 'Ctrl+Alt+Space');
+    assert.strictEqual(ipc.overlayHotkey({ hotkey: 'Ctrl+Alt+G' }), 'Ctrl+Alt+G');
+  } finally {
+    if (old === undefined) delete process.env.XDG_RUNTIME_DIR; else process.env.XDG_RUNTIME_DIR = old;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('overlay layout: centered app window and tab strip', () => {
+  const { overlayBounds, barBounds } = require('../dist/overlay');
+  assert.deepStrictEqual(overlayBounds({ x: 0, y: 0, width: 1920, height: 1040 }), { x: 96, y: 52, width: 1728, height: 936 });
+  assert.deepStrictEqual(overlayBounds({ x: 1920, y: 0, width: 2560, height: 1400 }, 0.5), { x: 2560, y: 350, width: 1280, height: 700 });
+  const b = barBounds(4, 1728, 900);
+  assert.strictEqual(b.height, 52);
+  assert.strictEqual(b.x, Math.round((1728 - b.width) / 2));
+  assert.ok(b.y + b.height <= 900 && b.width <= 1728 - 24);
+  assert.ok(barBounds(20, 800, 600).width <= 800 - 24, 'many tabs never overflow the window');
+});

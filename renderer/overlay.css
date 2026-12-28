@@ -1,0 +1,25 @@
+:root { color-scheme: dark; --fg: #eef0f6; --muted: #a3a9b8; --card: rgba(30, 33, 44, .94); --line: rgba(255, 255, 255, .1); --accent: #8b5cf6; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; font: 14px system-ui, sans-serif; color: var(--fg); user-select: none; }
+body { background: rgba(8, 10, 16, .72); }
+main { height: 100%; display: flex; flex-direction: column; padding: 4vh 4vw; gap: 18px; }
+header { display: flex; align-items: baseline; gap: 16px; }
+h1 { margin: 0; font-size: 20px; font-weight: 650; }
+#hint { margin: 0; color: var(--muted); }
+kbd { font: 12px ui-monospace, monospace; padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; background: rgba(255, 255, 255, .06); color: var(--fg); }
+#grid { flex: 1; min-height: 0; display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-content: start; overflow: auto; padding: 2px; }
+.tile { position: relative; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; cursor: pointer; text-align: left; color: inherit; font: inherit; padding: 0; outline: none; transition: transform .08s ease, border-color .08s ease; }
+.tile:hover, .tile:focus-visible { border-color: var(--accent); transform: translateY(-2px); }
+.top { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.top img { width: 28px; height: 28px; border-radius: 6px; }
+.name { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.num { font: 12px ui-monospace, monospace; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
+.badge { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #e5484d; color: #fff; }
+.badge.call { background: #30a46c; animation: pulse 1.2s ease-in-out infinite; }
+.badge.out { background: #f5a524; color: #1b1b1b; }
+@keyframes pulse { 50% { opacity: .55; } }
+.shot { aspect-ratio: 16 / 10; background: rgba(255, 255, 255, .04); display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.shot img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+.tile.off { opacity: .55; }
+.tile.off .shot { font-size: 13px; }
+.tile.starting .shot::after { content: 'Starting…'; }
