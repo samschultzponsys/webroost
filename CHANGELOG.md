@@ -9,6 +9,14 @@ is in every file name (e.g. `pwa-pop-1.0-x86_64.rpm`).
 
 ## [Unreleased]
 
+## [5.9] - 2026-12-28
+
+### Added
+- **Beta versions**: tick *Get beta versions* in the manager's footer to try
+  new features before they're released. Betas are offered only to those who
+  tick it; everyone else keeps getting normal releases. On Windows a beta
+  installs like any update; a Flatpak beta opens in Discover to install.
+
 ## [5.8] - 2026-12-24
 
 ### Fixed

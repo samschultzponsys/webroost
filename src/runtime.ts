@@ -969,7 +969,7 @@ export class AppRuntime {
     this.update = u;
     this.refreshMenu();
     const auto = autoInstallEnabled() && u.canInstall && !!u.latest;
-    if (auto && updatesSilently(u.kind) && claimAutoInstall(u.latest!)) {
+    if (auto && updatesSilently(u.kind, u.latest!) && claimAutoInstall(u.latest!)) {
       try {
         debug(`installing WebRoost ${u.latest} automatically`);
         const msg = await installUpdate(undefined, { handOff: false });

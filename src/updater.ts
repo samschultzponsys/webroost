@@ -53,6 +53,8 @@ interface UpdateState {
   autoInstall?: boolean;
   /** Version an automatic install was last attempted for (once per version). */
   autoTried?: string;
+  /** Also offer beta versions (GitHub pre-releases). Off by default. */
+  beta?: boolean;
 }
 
 function readState(): UpdateState {
@@ -64,15 +66,27 @@ function writeState(s: UpdateState) {
   fs.renameSync(STATE_FILE + '.tmp', STATE_FILE);
 }
 
-/** "v1.10" -> [1, 10]. Returns null for anything that isn't MAJOR.MINOR[.x]. */
-export function parseVersion(v: string): [number, number] | null {
-  const m = /^v?(\d+)\.(\d+)(?:\.\d+)?$/.exec(v.trim());
-  return m ? [Number(m[1]), Number(m[2])] : null;
+/**
+ * "v1.10" -> [1, 10]; "6.0-beta.2" -> [6, 0, 2]. Returns null for anything
+ * that isn't MAJOR.MINOR[.x][-beta.N].
+ */
+export function parseVersion(v: string): [number, number] | [number, number, number] | null {
+  const m = /^v?(\d+)\.(\d+)(?:\.\d+)?(?:-beta\.(\d+))?$/.exec(v.trim());
+  if (!m) return null;
+  return m[3] ? [Number(m[1]), Number(m[2]), Number(m[3])] : [Number(m[1]), Number(m[2])];
+}
+/** True for a beta version (6.0-beta.1). */
+export function isBeta(v: string): boolean { return (parseVersion(v)?.length ?? 0) === 3; }
+/** Negative, 0 or positive like a sort comparator; a release is newer than its betas. */
+export function compareVersions(a: string, b: string): number {
+  const x = parseVersion(a), y = parseVersion(b);
+  if (!x || !y) return 0;
+  if (x[0] !== y[0]) return x[0] - y[0];
+  if (x[1] !== y[1]) return x[1] - y[1];
+  return (x[2] ?? Infinity) === (y[2] ?? Infinity) ? 0 : (x[2] ?? Infinity) > (y[2] ?? Infinity) ? 1 : -1;
 }
 export function isNewer(candidate: string, current: string): boolean {
-  const a = parseVersion(candidate), b = parseVersion(current);
-  if (!a || !b) return false;
-  return a[0] !== b[0] ? a[0] > b[0] : a[1] > b[1];
+  return compareVersions(candidate, current) > 0;
 }
 
 function run(cmd: string, args: string[]): Promise<boolean> {
@@ -126,7 +140,9 @@ function canInstall(kind: InstallKind): boolean {
 }
 
 /** Installs that can update without asking (no password, no installer window, nothing closed). */
-export function updatesSilently(kind: InstallKind): boolean {
+export function updatesSilently(kind: InstallKind, version?: string): boolean {
+  // Flatpak betas aren't in the WebRoost repository: they open in the software center.
+  if (kind === 'flatpak' && version && isBeta(version)) return false;
   return kind === 'flatpak' || kind === 'appimage' || kind === 'manual';
 }
 
@@ -161,14 +177,17 @@ export async function checkForUpdates(force = false): Promise<UpdateInfo> {
     // GitHub's "latest" flag, which follows publish order.
     const list: any[] = await fetchJson(`https://api.github.com/repos/${REPO}/releases?per_page=30`);
     let rel: any = null;
-    let v: [number, number] | null = null;
+    let v: string | null = null;
     for (const r of list) {
-      if (r.draft || r.prerelease) continue;
-      const pv = parseVersion(String(r.tag_name ?? ''));
-      if (pv && (!v || pv[0] > v[0] || (pv[0] === v[0] && pv[1] > v[1]))) { v = pv; rel = r; }
+      if (r.draft) continue;
+      const tag = String(r.tag_name ?? '').replace(/^v/, '');
+      if (!parseVersion(tag)) continue;
+      // Betas only for those who asked for them (published as pre-releases).
+      if ((r.prerelease || isBeta(tag)) && !s.beta) continue;
+      if (!v || isNewer(tag, v)) { v = tag; rel = r; }
     }
     if (!v || !rel) throw new Error('no published releases found');
-    s.latest = `${v[0]}.${v[1]}`;
+    s.latest = v;
     s.releaseUrl = rel.html_url;
     s.notes = String(rel.body ?? '').split('\n### Downloads')[0].trim();
     s.assets = Object.fromEntries((rel.assets ?? []).map((a: any) => [a.name, a.browser_download_url]));
@@ -182,6 +201,9 @@ export async function checkForUpdates(force = false): Promise<UpdateInfo> {
 
 export function autoCheckEnabled(): boolean { return readState().autoCheck !== false; }
 export function setAutoCheck(on: boolean) { const s = readState(); s.autoCheck = on; writeState(s); }
+export function betaEnabled(): boolean { return readState().beta === true; }
+/** Turn beta versions on or off; the next check (forced) uses the new channel. */
+export function setBeta(on: boolean) { const s = readState(); s.beta = on; s.lastCheck = 0; writeState(s); }
 export function autoInstallEnabled(): boolean { return readState().autoInstall !== false; }
 export function setAutoInstall(on: boolean) { const s = readState(); s.autoInstall = on; writeState(s); }
 
@@ -338,7 +360,8 @@ export async function installUpdate(onProgress?: (p: number) => void, opts: { ha
 async function flatpakUpdate(version: string, name: string, url: string, assets: Record<string, string>,
   onProgress?: (p: number) => void, handOff = true): Promise<string> {
   let why = '';
-  try {
+  if (isBeta(version)) why = 'betas are not in the WebRoost repository';
+  else try {
     const r = await portalUpdate(onProgress);
     if (r === 'updated') return `WebRoost ${version} is installed. Running apps switch to it by themselves when you're not using them.`;
     why = 'the WebRoost repository does not have it yet';

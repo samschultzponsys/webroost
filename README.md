@@ -12,7 +12,7 @@ desktop app: own window, tray icon, login, notifications, unread badge, autostar
   <a href="#install">Install</a> ·
   <a href="#moving-from-pwa-pop">Moving from PWA Pop</a> ·
   <a href="TESTING.md">Test checklist</a>
-  <br>Current version: <b>5.8</b> · Windows 10 / 11 · Linux (KDE Plasma, GNOME, XFCE, Cinnamon…), X11 and Wayland
+  <br>Current version: <b>5.9</b> · Windows 10 / 11 · Linux (KDE Plasma, GNOME, XFCE, Cinnamon…), X11 and Wayland
 </p>
 
 <p align="center"><img src="docs/screenshots/manager.png" width="820" alt="The WebRoost manager listing four apps with their status, memory use and buttons"></p>
@@ -303,6 +303,15 @@ new version by themselves, waiting until you're not on a call or typing.
 Untick **Install them automatically** in the manager's footer to be asked
 first instead; untick **Check for updates automatically** to turn updates off.
 The manager's update banner always has an **Install update** button.
+
+**Beta versions.** Tick **Get beta versions** in the manager's footer to get
+test versions of new features (e.g. `6.0-beta.1`) before they're released.
+Betas are GitHub *pre-releases* with only the Windows installer and the
+Flatpak; nobody else is offered them. On Windows a beta installs like any
+update. A Flatpak beta isn't in the Flatpak repository, so it opens in
+Discover / GNOME Software (or: `flatpak install --user --reinstall -y
+./webroost-<version>-x86_64.flatpak`). When the release comes out, beta
+installs update to it as usual; untick the box to stay on releases from then on.
 
 **Fallback.** If installing in the app ever fails, **How to update** in the
 manager's footer has the exact steps for your install, including a one-line

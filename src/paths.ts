@@ -102,11 +102,15 @@ export function desktopQuote(arg: string): string {
   return '"' + arg.replace(/(["`$\\])/g, '\\$1') + '"';
 }
 
-/** Release version as MAJOR.MINOR (package.json keeps a .0 patch for npm). */
+/**
+ * Release version as MAJOR.MINOR, or MAJOR.MINOR-beta.N for a beta
+ * (package.json keeps a .0 patch for npm: 5.9.0, 6.0.0-beta.1).
+ */
 export function releaseVersion(): string {
   // Outside Electron (unit tests), read package.json.
-  const v = app?.getVersion?.() ?? require('../package.json').version;
-  return String(v).split('.').slice(0, 2).join('.');
+  const v = String(app?.getVersion?.() ?? require('../package.json').version);
+  const m = /^(\d+)\.(\d+)(?:\.\d+)?(-beta\.\d+)?/.exec(v);
+  return m ? `${m[1]}.${m[2]}${m[3] ?? ''}` : v.split('.').slice(0, 2).join('.');
 }
 
 /**

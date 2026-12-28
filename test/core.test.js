@@ -73,6 +73,17 @@ test('release version comparison (MAJOR.MINOR, .9 rolls over)', () => {
   assert.strictEqual(parseVersion('latest'), null);
   assert.ok(isNewer('v1.2', '1.1'));
   assert.ok(isNewer('v2.0', '1.9'));
+  // Betas: 6.0-beta.N comes after 5.9 and before 6.0.
+  const { isBeta, compareVersions } = require('../dist/updater');
+  assert.deepStrictEqual(parseVersion('v6.0-beta.2'), [6, 0, 2]);
+  assert.deepStrictEqual(parseVersion('6.0.0-beta.2'), [6, 0, 2]);
+  assert.ok(isBeta('6.0-beta.1') && !isBeta('6.0'));
+  assert.ok(isNewer('6.0-beta.1', '5.9'));
+  assert.ok(isNewer('6.0-beta.2', '6.0-beta.1'));
+  assert.ok(isNewer('6.0', '6.0-beta.9'));
+  assert.ok(!isNewer('6.0-beta.3', '6.0'));
+  assert.ok(!isNewer('5.9', '6.0-beta.1'));
+  assert.strictEqual(compareVersions('6.0-beta.1', '6.0-beta.1'), 0);
   assert.ok(isNewer('v1.10', '1.9'));
   assert.ok(!isNewer('v1.1', '1.1'));
   assert.ok(!isNewer('v1.0', '1.1'));
@@ -253,7 +264,9 @@ test('Windows helpers: icon files, file names, shortcut arguments', () => {
 });
 
 test('Flatpak metainfo lists the current release first', () => {
-  const { release } = require('../scripts/version');
+  const { release: current, beta } = require('../scripts/version');
+  if (beta) return; // betas aren't listed; the last release stays first
+  const release = current;
   const meta = fs.readFileSync(path.join(__dirname, '..', 'flatpak', 'io.github.samschultzponsys.WebRoost.metainfo.xml'), 'utf8');
   const first = meta.match(/<releases>\s*<release version="([^"]+)"/);
   assert.ok(first, 'metainfo has no <release> entries');
@@ -366,7 +379,8 @@ test('new settings round-trip through apps.yaml', () => {
 });
 
 test('README shows the current version', () => {
-  const { release } = require('../scripts/version');
+  const { release, beta } = require('../scripts/version');
+  if (beta) return; // the README shows the last release during a beta
   const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
   const shown = /Current version: <b>([\d.]+)<\/b>/.exec(readme);
   assert.ok(shown, 'README has no "Current version" line');
@@ -393,4 +407,26 @@ test('Windows: the installer shortcut is given the manager identity', () => {
   assert.match(src, /writeShortcutLink\(f, 'update', \{ \.\.\.l, appUserModelId: MANAGER_AUMID \}\)/);
   const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.ts'), 'utf8');
   assert.ok((main.match(/winFixManagerShortcut\(\)/g) || []).length >= 2);
+});
+
+test('version bumps: release, beta, next beta, final', () => {
+  const { execFileSync } = require('child_process');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-bump-'));
+  fs.mkdirSync(path.join(tmp, 'scripts')); fs.mkdirSync(path.join(tmp, 'flatpak'));
+  fs.copyFileSync(path.join(__dirname, '..', 'scripts', 'bump.js'), path.join(tmp, 'scripts', 'bump.js'));
+  fs.copyFileSync(path.join(__dirname, '..', 'scripts', 'version.js'), path.join(tmp, 'scripts', 'version.js'));
+  fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ version: '5.9.0' }));
+  fs.writeFileSync(path.join(tmp, 'CHANGELOG.md'), '# Changelog\n\n## [Unreleased]\n');
+  fs.writeFileSync(path.join(tmp, 'README.md'), 'Current version: <b>5.9</b>\n');
+  fs.writeFileSync(path.join(tmp, 'flatpak', 'io.github.samschultzponsys.WebRoost.metainfo.xml'), '<releases>\n</releases>\n');
+  const bump = (...a) => execFileSync(process.execPath, [path.join(tmp, 'scripts', 'bump.js'), ...a]);
+  const ver = () => execFileSync(process.execPath, [path.join(tmp, 'scripts', 'version.js')]).toString();
+  bump('--beta'); assert.strictEqual(ver(), '6.0-beta.1');
+  bump('--beta'); assert.strictEqual(ver(), '6.0-beta.2');
+  assert.match(fs.readFileSync(path.join(tmp, 'README.md'), 'utf8'), /<b>5\.9<\/b>/, 'betas leave the README alone');
+  bump('--final'); assert.strictEqual(ver(), '6.0');
+  assert.match(fs.readFileSync(path.join(tmp, 'README.md'), 'utf8'), /<b>6\.0<\/b>/);
+  assert.match(fs.readFileSync(path.join(tmp, 'flatpak', 'io.github.samschultzponsys.WebRoost.metainfo.xml'), 'utf8'), /version="6\.0"/);
+  bump(); assert.strictEqual(ver(), '6.1');
+  fs.rmSync(tmp, { recursive: true, force: true });
 });

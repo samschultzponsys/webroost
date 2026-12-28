@@ -76,6 +76,9 @@ jobs:
         run: |
           V=$(node scripts/version.js)
           echo "version=$V" >> "$GITHUB_OUTPUT"
+          # Betas (6.0-beta.1) are pre-releases with only the Windows installer
+          # and the Flatpak, and never go into the Flatpak repository.
+          echo "beta=$(node scripts/version.js --is-beta)" >> "$GITHUB_OUTPUT"
           if gh release view "v$V" >/dev/null 2>&1; then
             echo "released=true" >> "$GITHUB_OUTPUT"
             echo "v$V is already released; packages will be built but not published."
@@ -118,7 +121,12 @@ jobs:
       - run: npm test
 
       - name: Build AppImage, rpm, deb, pacman, tar.gz
+        if: steps.ver.outputs.beta != 'true'
         run: npm run dist
+
+      - name: Build the unpacked app for the Flatpak (beta)
+        if: steps.ver.outputs.beta == 'true'
+        run: npm run build && node scripts/dist.js dir
 
       - name: Import Flatpak signing key (optional)
         id: gpg
@@ -160,6 +168,10 @@ jobs:
             repo "../release/webroost-$V-x86_64.flatpak" io.github.samschultzponsys.WebRoost stable
 
           # GitHub Pages site: the OSTree repository + .flatpakrepo/.flatpakref files.
+          if [ "${{ steps.ver.outputs.beta }}" = "true" ]; then
+            echo "Beta: the Flatpak repository is not updated."
+            exit 0
+          fi
           bash ../scripts/flatpak-site.sh repo ../site "$V" "$REPO_URL" "${{ github.repository }}" "$PUBKEY"
           # Only publish when GitHub Pages is switched on (Settings -> Pages ->
           # Source: GitHub Actions); otherwise the deploy fails on every release.
@@ -195,6 +207,7 @@ jobs:
 
     outputs:
       version: ${{ steps.ver.outputs.version }}
+      beta: ${{ steps.ver.outputs.beta }}
       release: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.ver.outputs.released == 'false' }}
       publish_pages: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.ver.outputs.released == 'false' && steps.flatpak.outputs.site == 'true' }}
 
@@ -283,8 +296,10 @@ jobs:
       - name: Check packages
         run: |
           ls -la dist
-          # Every release carries every distro's package.
-          for f in x86_64.rpm amd64.deb x64.pacman x86_64.AppImage x64.tar.gz x86_64.flatpak x64-setup.exe; do
+          # Every release carries every distro's package; a beta only Windows and Flatpak.
+          FILES="x86_64.rpm amd64.deb x64.pacman x86_64.AppImage x64.tar.gz x86_64.flatpak x64-setup.exe"
+          case "$V" in *-beta.*) FILES="x86_64.flatpak x64-setup.exe";; esac
+          for f in $FILES; do
             test -f "dist/webroost-$V-$f" || { echo "::error::webroost-$V-$f is missing; not publishing an incomplete release"; exit 1; }
           done
           # One checksum list for every package, Windows included.
@@ -298,6 +313,20 @@ jobs:
             on && /^## \[/ {exit}
             on {print}
           ' changelog-at-sha.md > release-notes.md
+          case "$V" in *-beta.*)
+            {
+              echo
+              echo "**Beta:** a test version, offered only to people who tick *Get beta versions* in the manager."
+              echo
+              echo "### Downloads"
+              echo "| System | File |"
+              echo "|---|---|"
+              echo "| Windows 10 / 11 | \`webroost-$V-x64-setup.exe\` |"
+              echo "| Linux (Flatpak) | \`webroost-$V-x86_64.flatpak\` (install with \`flatpak install --user --reinstall -y ./webroost-$V-x86_64.flatpak\`) |"
+            } >> release-notes.md
+            cat release-notes.md
+            exit 0;;
+          esac
           {
             echo
             echo "### Downloads"
@@ -332,7 +361,8 @@ jobs:
             echo "Release v$V exists; uploading any missing files."
             gh release upload "v$V" dist/* --clobber
           else
-            gh release create "v$V" dist/* --verify-tag --title "WebRoost $V" --notes-file release-notes.md
+            PRE=""; case "$V" in *-beta.*) PRE="--prerelease";; esac
+            gh release create "v$V" dist/* --verify-tag $PRE --title "WebRoost $V" --notes-file release-notes.md
           fi
           gh release view "v$V"
 

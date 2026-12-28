@@ -786,6 +786,14 @@ $('#f-autoupdate').addEventListener('change', (e) => guard(async () => {
   $('#f-autoinstall').disabled = !e.target.checked;
 }));
 $('#f-autoinstall').addEventListener('change', (e) => guard(() => api.setAutoInstall(e.target.checked)));
+$('#f-beta').addEventListener('change', (e) => guard(async () => {
+  const u = await api.setBeta(e.target.checked);
+  showUpdate(u);
+  loadGuide().catch(() => {});
+  toast(e.target.checked
+    ? (u.available ? `Beta ${u.latest} is available` : 'Beta versions are on. You get the next one when it comes out.')
+    : 'Beta versions are off. You go back to normal releases with the next one.');
+}));
 
 (async () => {
   const info = await api.info();
@@ -799,6 +807,7 @@ $('#f-autoinstall').addEventListener('change', (e) => guard(() => api.setAutoIns
   await refresh();
   $('#f-autoupdate').checked = await api.getAutoUpdate();
   $('#f-autoinstall').checked = await api.getAutoInstall();
+  $('#f-beta').checked = await api.getBeta();
   $('#f-autoinstall').disabled = !$('#f-autoupdate').checked;
   if (new URLSearchParams(location.search).has('install')) guard(startInstall);
   else if ($('#f-autoupdate').checked) checkUpdate(false).catch(() => {});

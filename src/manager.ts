@@ -13,7 +13,7 @@ import { IconStyle, styleIcon } from './icons';
 import { COLOR_ORDER } from './iconstyle';
 import { applyImport, buildExport, parseExport } from './transfer';
 import { backupNow, readBackupSettings, scheduleBackups, writeBackupSettings } from './backup';
-import { autoCheckEnabled, autoInstallEnabled, checkForUpdates, downloadUpdate, installUpdate, setAutoCheck, setAutoInstall, UpdateHandedOff, updateGuide } from './updater';
+import { autoCheckEnabled, autoInstallEnabled, betaEnabled, setBeta, checkForUpdates, downloadUpdate, installUpdate, setAutoCheck, setAutoInstall, UpdateHandedOff, updateGuide } from './updater';
 
 /**
  * Is the app running? Chromium keeps a "SingletonSocket" in the profile; if
@@ -268,6 +268,8 @@ function registerIpc(win: BrowserWindow) {
   h('update:setAuto', (on: boolean) => { setAutoCheck(!!on); return true; });
   h('update:getAutoInstall', () => autoInstallEnabled());
   h('update:setAutoInstall', (on: boolean) => { setAutoInstall(!!on); return true; });
+  h('update:getBeta', () => betaEnabled());
+  h('update:setBeta', async (on: boolean) => { setBeta(!!on); return checkForUpdates(true); });
   h('backup:get', () => readBackupSettings());
   h('backup:pick', async () => {
     const r = await dialog.showOpenDialog(win, {
