@@ -17,7 +17,7 @@ import { scheduleBackups } from './backup';
 import { NotifyOptions } from './notifications';
 import { badgeIcon, overlayBadge, parseUnread } from './badge';
 import { defaultIcon, imageFromBuffer, imageHasTransparency, loadIconFile, styleIcon } from './icons';
-import { desktopId, isInstalled, stableIcon } from './desktop';
+import { desktopId, installApp, isInstalled } from './desktop';
 import { NotificationBridge } from './notifications';
 import { isSafeExternal, looksLikeAuth, OriginMatcher } from './origins';
 import { assetPath, IS_WINDOWS, CONFIG_FILE, ensureDir, ICON_DIR, IN_FLATPAK, readVersionMarker, releaseVersion, spawnSelf } from './paths';
@@ -1457,7 +1457,8 @@ export class AppRuntime {
       this.baseIcon = styleIcon(await loadIconFile(file), this.cfg);
       this.win.setIcon(this.baseIcon);
       this.setUnread(this.unread, true);
-      if (isInstalled(this.cfg.id).menu) stableIcon(this.cfg);
+      // Rewrite the menu entry: the new icon has a new file name.
+      if (isInstalled(this.cfg.id).menu) { try { installApp(this.cfg); } catch (e) { debug(`menu entry update failed: ${e}`); } }
       debug(`adopted site icon (${best.size}px, transparent: ${best.clear})`);
     } catch (e) {
       debug(`icon adoption failed: ${e}`);

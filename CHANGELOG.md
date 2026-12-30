@@ -9,6 +9,15 @@ is in every file name (e.g. `pwa-pop-1.0-x86_64.rpm`).
 
 ## [Unreleased]
 
+## [6.0-beta.2] - 2026-12-30
+
+### Fixed
+- **Menu icons update when an app's icon changes.** KDE Plasma (and
+  Windows) remember icons by file name, so an app whose icon had changed
+  could keep showing its old one in the app menu. Menu icons now get a new
+  file name whenever the picture changes, and existing menu entries are
+  updated the next time WebRoost starts.
+
 ## [6.0-beta.1] - 2026-12-28
 
 ### Added

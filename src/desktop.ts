@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { nativeImage } from 'electron';
@@ -46,12 +47,37 @@ export function stableIcon(app: AppConfig): string {
   ensureDir(ICON_DIR);
   const resolved = resolveIconPath(app);
   const styled = !!(app.icon_color || app.icon_label);
-  if (resolved && !styled && /\.(png|svg)$/i.test(resolved)) return resolved;
-  let img = resolved ? nativeImage.createFromPath(resolved) : nativeImage.createEmpty();
-  if (img.isEmpty()) img = defaultIcon();
-  const out = path.join(ICON_DIR, `${app.id}.menu.png`);
-  fs.writeFileSync(out, styleIcon(img, app).resize({ width: 256, height: 256, quality: 'best' }).toPNG());
+  let bytes: Buffer;
+  let ext = 'png';
+  if (resolved && !styled && /\.(png|svg)$/i.test(resolved)) {
+    bytes = fs.readFileSync(resolved);
+    ext = resolved.toLowerCase().endsWith('.svg') ? 'svg' : 'png';
+  } else {
+    let img = resolved ? nativeImage.createFromPath(resolved) : nativeImage.createEmpty();
+    if (img.isEmpty()) img = defaultIcon();
+    bytes = styleIcon(img, app).resize({ width: 256, height: 256, quality: 'best' }).toPNG();
+  }
+  // The file name changes with the picture: menus (KDE Plasma, Windows) cache
+  // icons by path, so a changed icon under the same name kept showing the old one.
+  const hash = crypto.createHash('sha1').update(bytes).digest('hex').slice(0, 10);
+  const name = `${app.id}.menu-${hash}.${ext}`;
+  const out = path.join(ICON_DIR, name);
+  if (!fs.existsSync(out)) fs.writeFileSync(out, bytes);
+  // Earlier menu icons of this app (and the .ico Windows makes from them).
+  const prefix = `${app.id}.menu`;
+  try {
+    for (const f of fs.readdirSync(ICON_DIR)) {
+      if (!f.startsWith(prefix) || f === name || f === name.replace(/\.\w+$/, '.ico')) continue;
+      if (!/^\.menu(-[0-9a-f]{10})?\.(png|svg|ico)$/.test(f.slice(app.id.length))) continue;
+      fs.rmSync(path.join(ICON_DIR, f), { force: true });
+    }
+  } catch { /* best effort */ }
   return out;
+}
+
+/** The icon a menu entry file points at, or null. */
+function entryIcon(file: string): string | null {
+  try { return /^Icon=(.*)$/m.exec(fs.readFileSync(file, 'utf8'))?.[1] ?? null; } catch { return null; }
 }
 
 function entry(app: AppConfig, icon: string, args: string[], extra: Record<string, string> = {}): string {
@@ -170,6 +196,12 @@ export function migrateDesktopEntries(apps: AppConfig[]): void {
     try { installManagerEntry(); fs.rmSync(oldManager, { force: true }); } catch { /* best effort */ }
   }
   for (const app of apps) {
+    // Menu entries written before menu icons had their own file names: point
+    // them at the current icon (also picks up an icon changed since).
+    try {
+      const f = desktopFile(app.id);
+      if (fs.existsSync(f) && entryIcon(f) !== escapeValue(stableIcon(app))) installApp(app);
+    } catch { /* best effort */ }
     if (IN_FLATPAK) {
       for (const f of [desktopFile(app.id), autostartFile(app.id)]) {
         try {

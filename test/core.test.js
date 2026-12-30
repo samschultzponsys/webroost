@@ -473,3 +473,22 @@ test('overlay layout: centered app window and tab strip', () => {
   assert.ok(b.y + b.height <= 900 && b.width <= 1728 - 24);
   assert.ok(barBounds(20, 800, 600).width <= 800 - 24, 'many tabs never overflow the window');
 });
+
+test('menu icons get a new file name when the picture changes (menus cache by path)', () => {
+  const desktop = require('../dist/desktop');
+  const { ICON_DIR } = require('../dist/paths');
+  fs.mkdirSync(ICON_DIR, { recursive: true });
+  const src = path.join(ICON_DIR, 'iconapp.png');
+  fs.copyFileSync(path.join(__dirname, '..', 'assets', 'icons', '64x64.png'), src);
+  fs.writeFileSync(path.join(ICON_DIR, 'iconapp.menu.png'), 'old styled icon from before');
+  const app = { id: 'iconapp', name: 'Icon app', url: 'https://example.com/' };
+  const first = desktop.stableIcon(app);
+  assert.match(path.basename(first), /^iconapp\.menu-[0-9a-f]{10}\.png$/);
+  assert.strictEqual(desktop.stableIcon(app), first, 'same picture, same name');
+  assert.ok(!fs.existsSync(path.join(ICON_DIR, 'iconapp.menu.png')), 'the old fixed-name icon is removed');
+  fs.copyFileSync(path.join(__dirname, '..', 'assets', 'icons', '128x128.png'), src);
+  const second = desktop.stableIcon(app);
+  assert.notStrictEqual(second, first, 'new picture, new name');
+  assert.ok(fs.existsSync(second) && !fs.existsSync(first), 'only the current menu icon is kept');
+  assert.ok(fs.existsSync(src), "the app's own icon is never removed");
+});
